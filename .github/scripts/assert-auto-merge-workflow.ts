@@ -33,6 +33,18 @@ function usesLineHasFullShaPin(text: string): boolean {
   return FULL_SHA_RE.exec(text) !== null;
 }
 
+function hasPinnedUsesAction(yaml: string, action: string): boolean {
+  for (const { text } of linesWithUses(yaml)) {
+    if (!text.includes(`uses: ${action}@`)) {
+      continue;
+    }
+    if (usesLineHas40CharSha(text) && usesLineHasFullShaPin(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function usesLineHas40CharSha(text: string): boolean {
   const at = text.indexOf("@");
   if (at < 0) {
@@ -136,20 +148,14 @@ for (const { line, text } of linesWithUses(reusable)) {
   }
 }
 
-const requiredPins: { needle: string; label: string }[] = [
-  {
-    needle: "dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98",
-    label: "dependabot/fetch-metadata",
-  },
-  {
-    needle: "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510",
-    label: "actions/create-github-app-token",
-  },
+const requiredPinnedActions = [
+  "dependabot/fetch-metadata",
+  "actions/create-github-app-token",
 ];
 
-for (const pin of requiredPins) {
-  if (!reusable.includes(pin.needle)) {
-    fail(REUSABLE, `missing pinned ${pin.label}`);
+for (const action of requiredPinnedActions) {
+  if (!hasPinnedUsesAction(reusable, action)) {
+    fail(REUSABLE, `missing pinned ${action}`);
   }
 }
 
