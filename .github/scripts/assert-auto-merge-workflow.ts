@@ -168,10 +168,10 @@ if (!scriptCallsGhPrMergeAuto(script)) {
   fail(".github/scripts/auto-merge.ts", 'must call gh(["pr", "merge", ..., "--auto", ...]) only');
 }
 
-if (!script.includes("withGhRepo") || !script.includes("GH_REPO")) {
+if (!script.includes("GH_REPO")) {
   fail(
     ".github/scripts/auto-merge.ts",
-    "gh() must pass -R and GH_REPO so pr review/merge work without a workspace git repo",
+    "ghEnv must set GH_REPO so pr review/merge work without a workspace git repo",
   );
 }
 
