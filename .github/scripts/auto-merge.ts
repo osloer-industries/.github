@@ -170,17 +170,12 @@ export function ghEnv(token: string, repository: string): NodeJS.ProcessEnv {
   };
 }
 
-/** Prepend global `-R` so gh works when the runner cwd is not a git repository. */
-export function withGhRepo(args: string[], repository: string): string[] {
-  return ["-R", repository, ...args];
-}
-
 export function gh(
   args: string[],
   token: string,
   repository: string,
 ): { ok: boolean; stdout: string; stderr: string; status: number } {
-  const result = spawnSync(ghBinary(), withGhRepo(args, repository), {
+  const result = spawnSync(ghBinary(), args, {
     encoding: "utf8",
     env: ghEnv(token, repository),
     stdio: ["ignore", "pipe", "pipe"],
