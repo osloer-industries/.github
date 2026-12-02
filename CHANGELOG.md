@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.12](https://github.com/osloer-industries/.github/compare/v0.1.11...v0.1.12) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auto-merge:** stop prepending invalid global gh -R flag ([#70](https://github.com/osloer-industries/.github/issues/70)) ([24565c9](https://github.com/osloer-industries/.github/commit/24565c972aff96e353a55570a4be8c14bf65e54b))
+
 ## [0.1.11](https://github.com/osloer-industries/.github/compare/v0.1.10...v0.1.11) (2026-11-26)
 
 
