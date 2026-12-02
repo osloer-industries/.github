@@ -72,11 +72,11 @@ jobs:
       - run: echo bad
 `;
 
-test("assert-reusable-workflow-triggers accepts valid dual-trigger workflows", () => {
+test("assert-reusable-workflow-triggers passes with input fallbacks on direct push", () => {
   assert.equal(runInRepo({ "good.yml": GOOD }).status, 0);
 });
 
-test("assert-reusable-workflow-triggers rejects caller event_name branching", () => {
+test("assert-reusable-workflow-triggers rejects workflow_call event_name checks", () => {
   assert.notEqual(runInRepo({ "bad-event.yml": BAD_EVENT }).status, 0);
 });
 

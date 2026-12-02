@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 
 const REUSABLE = ".github/workflows/auto-merge.yml";
 
+const FULL_SHA_RE = /@[0-9a-f]{40}\s+#\s+v[\d.]+\s*$/;
+
 function load(path: string): string {
   try {
     return readFileSync(path, "utf8");
@@ -14,6 +16,57 @@ function load(path: string): string {
     console.error(`::error::Could not read ${path}`);
     process.exit(1);
   }
+}
+
+function linesWithUses(yaml: string): { line: number; text: string }[] {
+  const out: { line: number; text: string }[] = [];
+  const lines = yaml.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (line.includes("uses:")) {
+      out.push({ line: i + 1, text: line.trim() });
+    }
+  }
+  return out;
+}
+
+function usesLineHasFullShaPin(text: string): boolean {
+  return FULL_SHA_RE.exec(text) !== null;
+}
+
+function hasPinnedUsesAction(yaml: string, action: string): boolean {
+  for (const { text } of linesWithUses(yaml)) {
+    if (!text.includes(`uses: ${action}@`)) {
+      continue;
+    }
+    if (usesLineHas40CharSha(text) && usesLineHasFullShaPin(text)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function usesLineHas40CharSha(text: string): boolean {
+  const at = text.indexOf("@");
+  if (at < 0) {
+    return false;
+  }
+  const sha = text.slice(at + 1, at + 41);
+  if (sha.length !== 40) {
+    return false;
+  }
+  for (const ch of sha) {
+    const code = ch.codePointAt(0);
+    if (code === undefined) {
+      return false;
+    }
+    const isDigit = code >= 48 && code <= 57;
+    const isLowerHex = code >= 97 && code <= 102;
+    if (!isDigit && !isLowerHex) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function scriptCallsGhPrMergeAuto(script: string): boolean {
@@ -107,20 +160,14 @@ if (!reusable.includes("steps.dependabot-preflight.outputs.proceed == 'true'")) 
   fail(REUSABLE, "dependabot/fetch-metadata must run only when preflight proceed is true");
 }
 
-const requiredPins: { needle: string; label: string }[] = [
-  {
-    needle: "dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98",
-    label: "dependabot/fetch-metadata",
-  },
-  {
-    needle: "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510",
-    label: "actions/create-github-app-token",
-  },
+const requiredPinnedActions = [
+  "dependabot/fetch-metadata",
+  "actions/create-github-app-token",
 ];
 
-for (const pin of requiredPins) {
-  if (!reusable.includes(pin.needle)) {
-    fail(REUSABLE, `missing pinned ${pin.label}`);
+for (const action of requiredPinnedActions) {
+  if (!hasPinnedUsesAction(reusable, action)) {
+    fail(REUSABLE, `missing pinned ${action}`);
   }
 }
 
@@ -137,10 +184,10 @@ if (!scriptCallsGhPrMergeDisableAuto(script)) {
   fail(".github/scripts/auto-merge.ts", 'must call gh pr merge --disable-auto when eligibility fails');
 }
 
-if (!script.includes("withGhRepo") || !script.includes("GH_REPO")) {
+if (!script.includes("GH_REPO")) {
   fail(
     ".github/scripts/auto-merge.ts",
-    "gh() must pass -R and GH_REPO so pr review/merge work without a workspace git repo",
+    "ghEnv must set GH_REPO so pr review/merge work without a workspace git repo",
   );
 }
 

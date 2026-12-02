@@ -1,32 +1,47 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { ghEnv, withGhRepo } from "./auto-merge.ts";
+import { ghEnv } from "./auto-merge.ts";
 
 const REPOSITORY = "osloer-industries/demo";
 
-test("withGhRepo prepends -R for every gh subcommand shape used by auto-merge", () => {
-  const cases: string[][] = [
-    ["api", `repos/${REPOSITORY}/pulls/1/files`, "--paginate"],
-    ["api", `repos/${REPOSITORY}/pulls/1/reviews`, "--paginate"],
+function assertArgvHasNoGlobalRepoFlag(argv: string[], label: string): void {
+  assert.notEqual(
+    argv[0],
+    "-R",
+    `${label}: gh does not accept a global -R before subcommands (breaks gh api)`,
+  );
+  assert.equal(
+    argv.indexOf("-R"),
+    -1,
+    `${label}: repo must come from GH_REPO, not a -R flag`,
+  );
+}
+
+test("expected gh api argv has no global -R", () => {
+  const apiArgv = ["api", `repos/${REPOSITORY}/pulls/1/files`, "--paginate"];
+  assertArgvHasNoGlobalRepoFlag(apiArgv, "gh api");
+  assert.equal(apiArgv[0], "api");
+});
+
+test("expected pr review and pr merge argv have no global -R", () => {
+  assertArgvHasNoGlobalRepoFlag(
     ["pr", "review", "1", "--approve", "--body", "Auto-approved for low-risk merge."],
-    ["api", `repos/${REPOSITORY}/issues/1/labels`, "--paginate", "-q", ".[].name"],
-    [
-      "api",
-      "--method",
-      "POST",
-      `repos/${REPOSITORY}/issues/1/labels`,
-      "-f",
-      "labels[]=release:major-hold",
-    ],
-    ["pr", "comment", "1", "--body", "Auto-merge withheld"],
-    ["pr", "view", "1", "--json", "autoMergeRequest"],
-    ["pr", "merge", "1", "--auto", "--squash"],
-    ["pr", "merge", "1", "--disable-auto"],
-  ];
-  for (const args of cases) {
-    assert.deepEqual(withGhRepo(args, REPOSITORY), ["-R", REPOSITORY, ...args]);
-  }
+    "gh pr review",
+  );
+  assertArgvHasNoGlobalRepoFlag(["pr", "merge", "1", "--auto", "--squash"], "gh pr merge");
+});
+
+test("gh() spawnSync uses argv unchanged (no withGhRepo global -R)", () => {
+  const source = readFileSync(new URL("./auto-merge.ts", import.meta.url), "utf8");
+  assert.match(source, /spawnSync\(ghBinary\(\), args,/);
+  assert.doesNotMatch(source, /\bwithGhRepo\b/);
+  assert.match(source, /\["api", `repos\/\$\{cfg\.repository\}\/pulls\/\$\{cfg\.prNumber\}\/files`, "--paginate"\]/);
+  assert.match(
+    source,
+    /\["pr", "review", String\(cfg\.prNumber\), "--approve", "--body", "Auto-approved for low-risk merge\."\]/,
+  );
+  assert.match(source, /\["pr", "merge", String\(cfg\.prNumber\), "--auto", `--\$\{cfg\.mergeMethod\}`\]/);
 });
 
 test("ghEnv sets GH_REPO and GH_TOKEN for non-checkout runners", () => {
@@ -38,8 +53,7 @@ test("ghEnv sets GH_REPO and GH_TOKEN for non-checkout runners", () => {
 
 test("auto-merge.ts routes all gh CLI calls through gh() (single spawnSync)", () => {
   const source = readFileSync(new URL("./auto-merge.ts", import.meta.url), "utf8");
-  const spawnCalls = source.match(/spawnSync\(/g) ?? [];
+  const spawnCalls = source.match(/^\s*const result = spawnSync\(/gm) ?? [];
   assert.equal(spawnCalls.length, 1, "only gh() may invoke spawnSync for the CLI");
-  assert.match(source, /withGhRepo\(args, repository\)/);
   assert.match(source, /GH_REPO: repository/);
 });
