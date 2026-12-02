@@ -23,48 +23,48 @@ function fail(path: string, message: string): void {
   failed = true;
 }
 
+function requireSubstring(path: string, content: string, needle: string, message: string): void {
+  if (!content.includes(needle)) {
+    fail(path, message);
+  }
+}
+
 const reusable = load(REUSABLE);
 const ci = load(CI_WORKFLOW);
 const script = load(GATE_SCRIPT);
 
-if (!reusable.includes("job.workflow_sha")) {
-  fail(REUSABLE, "must checkout gate script at job.workflow_sha");
+const reusableNeedles: [string, string][] = [
+  ["job.workflow_sha", "must checkout gate script at job.workflow_sha"],
+  ["needs-json", "must accept needs-json input"],
+  ["GITHUB_EVENT_NAME", "must pass GITHUB_EVENT_NAME into the gate step"],
+  ["sonar-zero-issues-job", "must accept sonar-zero-issues-job input for Sonar zero-issues caller job id"],
+  ["ci-paths-scope-job", "must accept ci-paths-scope-job input for docs-only CI scope"],
+  ["codeql-job", "must accept codeql-job input for off-PR CodeQL skip tolerance"],
+  ["workflow-security-job", "must accept workflow-security-job input for conditional skip tolerance"],
+  ["SONAR_ZERO_ISSUES_JOB", "must pass sonar-zero-issues-job into SONAR_ZERO_ISSUES_JOB"],
+];
+
+for (const [needle, message] of reusableNeedles) {
+  requireSubstring(REUSABLE, reusable, needle, message);
 }
 
-if (!reusable.includes("needs-json")) {
-  fail(REUSABLE, "must accept needs-json input");
+const gateScriptNeedles: [string, string][] = [
+  ["ALLOWED_NEEDS_RESULTS", "must fail closed with an explicit success-only allowlist"],
+  ['eventName === "merge_group"', "must allow sonar-analyze skipped only on merge_group"],
+  ["parseSonarZeroIssuesJobId", "must parse a single Sonar zero-issues job id for push skip tolerance"],
+];
+
+for (const [needle, message] of gateScriptNeedles) {
+  requireSubstring(GATE_SCRIPT, script, needle, message);
 }
 
-if (!script.includes("ALLOWED_NEEDS_RESULTS")) {
-  fail(GATE_SCRIPT, "must fail closed with an explicit success-only allowlist");
-}
+const ciWorkflowNeedles: [string, string][] = [
+  ["merge_group:", "must list merge_group in on: for merge queue support"],
+  ["checks_requested", "merge_group must use types: [checks_requested]"],
+];
 
-if (!reusable.includes("GITHUB_EVENT_NAME")) {
-  fail(REUSABLE, "must pass GITHUB_EVENT_NAME into the gate step");
-}
-
-if (!reusable.includes("sonar-zero-issues-job")) {
-  fail(REUSABLE, "must accept sonar-zero-issues-job input for Sonar zero-issues caller job id");
-}
-
-if (!reusable.includes("ci-paths-scope-job")) {
-  fail(REUSABLE, "must accept ci-paths-scope-job input for docs-only CI scope");
-}
-
-if (!reusable.includes("codeql-job")) {
-  fail(REUSABLE, "must accept codeql-job input for off-PR CodeQL skip tolerance");
-}
-
-if (!reusable.includes("workflow-security-job")) {
-  fail(REUSABLE, "must accept workflow-security-job input for conditional skip tolerance");
-}
-
-if (!reusable.includes("SONAR_ZERO_ISSUES_JOB")) {
-  fail(REUSABLE, "must pass sonar-zero-issues-job into SONAR_ZERO_ISSUES_JOB");
-}
-
-if (!script.includes("parseSonarZeroIssuesJobId")) {
-  fail(GATE_SCRIPT, "must parse a single Sonar zero-issues job id for push skip tolerance");
+for (const [needle, message] of ciWorkflowNeedles) {
+  requireSubstring(CI_WORKFLOW, ci, needle, message);
 }
 
 if (reusable.includes("continue-on-error: true")) {

@@ -42,6 +42,18 @@ jobs:
       - run: echo ok
 `;
 
+const GOOD_MERGE_GROUP = `
+on:
+  workflow_call: {}
+  merge_group:
+    types: [checks_requested]
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+`;
+
 const BAD_EVENT = `
 on:
   workflow_call: {}
@@ -74,6 +86,10 @@ jobs:
 
 test("assert-reusable-workflow-triggers passes with input fallbacks on direct push", () => {
   assert.equal(runInRepo({ "good.yml": GOOD }).status, 0);
+});
+
+test("assert-reusable-workflow-triggers accepts merge_group direct trigger", () => {
+  assert.equal(runInRepo({ "merge-group.yml": GOOD_MERGE_GROUP }).status, 0);
 });
 
 test("assert-reusable-workflow-triggers rejects workflow_call event_name checks", () => {
