@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(
@@ -83,8 +84,18 @@ jobs:
       - run: echo bad
 `;
 
-assert.equal(runInRepo({ "good.yml": GOOD }).status, 0);
-assert.equal(runInRepo({ "merge-group.yml": GOOD_MERGE_GROUP }).status, 0);
-assert.notEqual(runInRepo({ "bad-event.yml": BAD_EVENT }).status, 0);
-assert.notEqual(runInRepo({ "bad-inputs.yml": BAD_INPUTS }).status, 0);
-console.log("assert-reusable-workflow-triggers contract self-test OK");
+test("assert-reusable-workflow-triggers passes with input fallbacks on direct push", () => {
+  assert.equal(runInRepo({ "good.yml": GOOD }).status, 0);
+});
+
+test("assert-reusable-workflow-triggers accepts merge_group direct trigger", () => {
+  assert.equal(runInRepo({ "merge-group.yml": GOOD_MERGE_GROUP }).status, 0);
+});
+
+test("assert-reusable-workflow-triggers rejects workflow_call event_name checks", () => {
+  assert.notEqual(runInRepo({ "bad-event.yml": BAD_EVENT }).status, 0);
+});
+
+test("assert-reusable-workflow-triggers rejects job-level inputs without fallbacks", () => {
+  assert.notEqual(runInRepo({ "bad-inputs.yml": BAD_INPUTS }).status, 0);
+});
