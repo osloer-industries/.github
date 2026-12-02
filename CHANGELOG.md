@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.13](https://github.com/osloer-industries/.github/compare/v0.1.12...v0.1.13) (2026-12-02)
+
+
+### Features
+
+* add merge queue (merge_group) support for ci-passed ([#65](https://github.com/osloer-industries/.github/issues/65)) ([0a62aae](https://github.com/osloer-industries/.github/commit/0a62aaef97a4cc9023f88d44adb5b3aa031f8727))
+* **auto-merge:** fleet safety preflight, disable-auto, and release gates ([#58](https://github.com/osloer-industries/.github/issues/58)) ([4060658](https://github.com/osloer-industries/.github/commit/40606588d6e7bfc7900fdc884da42151d760d545))
+
 ## [0.1.12](https://github.com/osloer-industries/.github/compare/v0.1.11...v0.1.12) (2026-12-01)
 
 
