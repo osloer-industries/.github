@@ -127,13 +127,27 @@ if (!reusable.includes("types: [opened, synchronize, reopened, ready_for_review]
   );
 }
 
-if (
-  !reusable.includes("github.event.pull_request.user.login == 'dependabot[bot]'")
-) {
+if (!reusable.includes("pull_request_review:") || !reusable.includes("types: [submitted]")) {
+  fail(REUSABLE, "must listen for pull_request_review submitted to re-run when reviews land");
+}
+
+if (!reusable.includes("check_suite:") || !reusable.includes("types: [completed]")) {
+  fail(REUSABLE, "must listen for check_suite completed to re-run when CI finishes");
+}
+
+if (!reusable.includes("auto-merge-event-context.ts")) {
+  fail(REUSABLE, "must sparse-checkout auto-merge-event-context.ts");
+}
+
+if (!reusable.includes("steps.pr-context.outputs.author_login == 'dependabot[bot]'")) {
   fail(
     REUSABLE,
-    "Dependabot steps must gate on github.event.pull_request.user.login (not github.actor alone)",
+    "Dependabot steps must gate on resolved pull request author login (not github.actor alone)",
   );
+}
+
+if (!reusable.includes("inputs.allow-human-prs")) {
+  fail(REUSABLE, "must expose allow-human-prs workflow_call input");
 }
 
 if (!reusable.includes("dependabot-auto-merge-preflight.ts")) {
@@ -195,6 +209,10 @@ if (!reusable.includes("Sync auto-merge state")) {
   fail(REUSABLE, "final step must sync auto-merge (enable or disable)");
 }
 
+if (!reusable.includes("steps.auto-merge-eligibility.outputs.eligible == 'true'")) {
+  fail(REUSABLE, "token mint and sync must gate on auto-merge eligibility");
+}
+
 if (reusable.includes("persist-credentials: true")) {
   fail(REUSABLE, "checkout must not set persist-credentials: true");
 }
@@ -211,7 +229,10 @@ if (!reusable.includes("permission-issues: write")) {
   fail(REUSABLE, "create-github-app-token must request permission-issues: write (release:major-hold label)");
 }
 
-if (!reusable.includes("PR_BODY: ${{ github.event.pull_request.body }}")) {
+if (
+  !reusable.includes("PR_BODY: ${{ steps.pr-context.outputs.pr_body }}") &&
+  !reusable.includes("PR_BODY: ${{ github.event.pull_request.body }}")
+) {
   fail(REUSABLE, "must pass PR body for Release Please breaking-change detection");
 }
 

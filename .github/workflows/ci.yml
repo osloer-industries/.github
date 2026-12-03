@@ -106,6 +106,8 @@ jobs:
         run: node --test .github/scripts/test-auto-merge-gh.test.ts
       - name: Run auto-merge eligibility unit tests
         run: node --test .github/scripts/test-auto-merge-eligibility.test.ts
+      - name: Run auto-merge event context unit tests
+        run: node --test .github/scripts/test-auto-merge-event-context.test.ts
       - name: Run Dependabot auto-merge preflight unit tests
         run: node --test .github/scripts/test-dependabot-auto-merge-preflight.test.ts
       - name: Run repository auto-merge safety preflight unit tests

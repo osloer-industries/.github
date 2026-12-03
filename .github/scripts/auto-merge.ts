@@ -1,21 +1,28 @@
 #!/usr/bin/env node
 /**
- * Approve and enable auto-merge for low-risk pull requests (Dependabot patch/minor
- * and Release Please release PRs). Ineligible PRs exit 0 with a log line (fail closed).
+ * Approve and enable auto-merge for low-risk pull requests (Dependabot patch/minor,
+ * Release Please release PRs, and trusted-human PRs after org review + ci-passed).
+ * Ineligible PRs exit 0 with a log line (fail closed).
  */
 
 import { appendFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+  QUALIFYING_APPROVER_LOGINS,
   RELEASE_BOT_LOGIN,
   dependabotUpdateEligible,
   isDependabotAuthor,
   isReleaseBotAuthor,
+  isTrustedHumanAuthor,
   releaseHeadRefEligible,
   releasePrFilesEligible,
   type PullRequestFileLike,
 } from "./auto-merge-eligibility.ts";
+import {
+  CI_PASSED_CONTEXT,
+  isCiPassedContext,
+} from "./auto-merge-repository-preflight.ts";
 import {
   RELEASE_MAJOR_HOLD_LABEL,
   evaluateReleaseVersionGate,
@@ -24,8 +31,10 @@ import {
 export interface AutoMergeEnv {
   allowDependabot: boolean;
   allowReleasePrs: boolean;
+  allowHumanPrs: boolean;
   authorLogin: string;
   headRef: string;
+  headSha: string;
   mergeMethod: string;
   prNumber: number;
   repository: string;
@@ -93,11 +102,15 @@ function parseEnvCore(
     process.exit(1);
   }
 
+  const headSha = (env.PR_HEAD_SHA ?? "").trim();
+
   return {
     allowDependabot: parseBool(env.ALLOW_DEPENDABOT, "ALLOW_DEPENDABOT"),
     allowReleasePrs: parseBool(env.ALLOW_RELEASE_PRS, "ALLOW_RELEASE_PRS"),
+    allowHumanPrs: parseBool(env.ALLOW_HUMAN_PRS, "ALLOW_HUMAN_PRS"),
     authorLogin: (env.PR_AUTHOR_LOGIN ?? "").trim(),
     headRef: (env.PR_HEAD_REF ?? "").trim(),
+    headSha,
     mergeMethod,
     prNumber,
     repository,
@@ -122,6 +135,9 @@ export function emitAutoMergeEligibility(env: NodeJS.ProcessEnv): void {
   const eligible = decision.eligible ? "true" : "false";
   if (outputPath.length > 0) {
     appendFileSync(outputPath, `eligible=${eligible}\n`, "utf8");
+    if (decision.eligible) {
+      appendFileSync(outputPath, `kind=${decision.kind}\n`, "utf8");
+    }
   }
   if (!decision.eligible) {
     console.log(`Skipping auto-merge: ${decision.reason}`);
@@ -129,7 +145,7 @@ export function emitAutoMergeEligibility(env: NodeJS.ProcessEnv): void {
 }
 
 export type EligibilityReason =
-  | { eligible: true; kind: "dependabot" | "release" }
+  | { eligible: true; kind: "dependabot" | "release" | "human" }
   | { eligible: false; reason: string };
 
 export function evaluateEligibility(cfg: AutoMergeEnv): EligibilityReason {
@@ -151,6 +167,10 @@ export function evaluateEligibility(cfg: AutoMergeEnv): EligibilityReason {
       };
     }
     return { eligible: true, kind: "release" };
+  }
+
+  if (cfg.allowHumanPrs && isTrustedHumanAuthor(cfg.authorLogin)) {
+    return { eligible: true, kind: "human" };
   }
 
   return {
@@ -213,10 +233,7 @@ interface PullRequestReviewLike {
   user?: { login?: string };
 }
 
-export function reviewerAlreadyApproved(
-  cfg: AutoMergeEnv,
-  botLogin: string = RELEASE_BOT_LOGIN,
-): boolean {
+export function listPullRequestReviews(cfg: AutoMergeEnv): PullRequestReviewLike[] {
   const result = gh(
     ["api", `repos/${cfg.repository}/pulls/${cfg.prNumber}/reviews`, "--paginate"],
     cfg.token,
@@ -226,18 +243,104 @@ export function reviewerAlreadyApproved(
     console.error(`::error::Failed to list pull request reviews: ${result.stderr.trim()}`);
     process.exit(1);
   }
-  let reviews: PullRequestReviewLike[];
   try {
-    reviews = JSON.parse(result.stdout) as PullRequestReviewLike[];
+    return JSON.parse(result.stdout) as PullRequestReviewLike[];
   } catch {
     console.error("::error::Failed to parse pull request reviews JSON from gh api.");
     process.exit(1);
   }
+}
+
+export function latestReviewStateByLogin(
+  reviews: PullRequestReviewLike[],
+): Map<string, string> {
+  const latest = new Map<string, string>();
+  for (const review of reviews) {
+    const login = (review.user?.login ?? "").trim().toLowerCase();
+    if (login.length === 0) {
+      continue;
+    }
+    const state = (review.state ?? "").trim();
+    if (state.length > 0) {
+      latest.set(login, state);
+    }
+  }
+  return latest;
+}
+
+export function hasQualifyingApproval(reviews: PullRequestReviewLike[]): boolean {
+  const latest = latestReviewStateByLogin(reviews);
+  for (const login of QUALIFYING_APPROVER_LOGINS) {
+    if (latest.get(login.toLowerCase()) === "APPROVED") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function reviewerAlreadyApproved(
+  cfg: AutoMergeEnv,
+  botLogin: string = RELEASE_BOT_LOGIN,
+): boolean {
+  const reviews = listPullRequestReviews(cfg);
   return reviews.some(
     (review) =>
       review.state === "APPROVED" &&
       (review.user?.login ?? "").toLowerCase() === botLogin.toLowerCase(),
   );
+}
+
+interface CheckRunLike {
+  name?: string;
+  status?: string;
+  conclusion?: string | null;
+}
+
+export function ciPassedSuccessfulOnHead(checkRuns: CheckRunLike[]): boolean {
+  for (const run of checkRuns) {
+    const name = (run.name ?? "").trim();
+    if (!isCiPassedContext(name)) {
+      continue;
+    }
+    const status = (run.status ?? "").trim().toLowerCase();
+    const conclusion = (run.conclusion ?? "").trim().toLowerCase();
+    if (status === "completed" && conclusion === "success") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function fetchCiPassedStateOnHead(
+  cfg: AutoMergeEnv,
+  token: string,
+): boolean {
+  if (cfg.headSha.trim().length === 0) {
+    console.error("::error::PR_HEAD_SHA is required to verify ci-passed on the pull request head.");
+    process.exit(1);
+  }
+  const result = gh(
+    [
+      "api",
+      `repos/${cfg.repository}/commits/${cfg.headSha}/check-runs`,
+      "--paginate",
+    ],
+    token,
+    cfg.repository,
+  );
+  if (!result.ok) {
+    console.error(`::error::Failed to list check runs for head commit: ${result.stderr.trim()}`);
+    process.exit(1);
+  }
+  let parsed: { check_runs?: CheckRunLike[] };
+  try {
+    parsed = JSON.parse(result.stdout) as { check_runs?: CheckRunLike[] };
+  } catch {
+    console.error("::error::Failed to parse check runs JSON from gh api.");
+    process.exit(1);
+  }
+  const runs = parsed.check_runs ?? [];
+  return ciPassedSuccessfulOnHead(runs);
 }
 
 function approvePullRequest(cfg: AutoMergeEnv): void {
@@ -386,6 +489,25 @@ export function runAutoMerge(cfg: AutoMergeEnv): void {
       disableAutoMerge(cfg);
       return;
     }
+  }
+
+  if (decision.kind === "human") {
+    const reviews = listPullRequestReviews(cfg);
+    if (!hasQualifyingApproval(reviews)) {
+      console.log(
+        `Skipping auto-merge: no qualifying approval from ${[...QUALIFYING_APPROVER_LOGINS].map((login) => JSON.stringify(login)).join(" or ")}.`,
+      );
+      disableAutoMerge(cfg);
+      return;
+    }
+    if (!fetchCiPassedStateOnHead(cfg, cfg.token)) {
+      console.log(
+        `Skipping auto-merge: required ${JSON.stringify(CI_PASSED_CONTEXT)} check is not successful on the pull request head.`,
+      );
+      return;
+    }
+    enableAutoMerge(cfg);
+    return;
   }
 
   if (!reviewerAlreadyApproved(cfg)) {
