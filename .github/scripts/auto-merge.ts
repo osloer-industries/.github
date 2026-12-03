@@ -464,6 +464,55 @@ function disableAutoMerge(cfg: AutoMergeEnv): void {
   console.log(`Disabled auto-merge for pull request #${cfg.prNumber}.`);
 }
 
+function releaseMergeBlocked(cfg: AutoMergeEnv): boolean {
+  const files = fetchPullRequestFiles(cfg);
+  if (!releasePrFilesEligible(files)) {
+    console.log("Skipping auto-merge: release PR changed files are outside the allowlist or version-only contract.");
+    disableAutoMerge(cfg);
+    return true;
+  }
+  const versionGate = evaluateReleaseVersionGate(files, cfg.prBody);
+  if (versionGate.autoMerge) {
+    return false;
+  }
+  const logReason = `Skipping auto-merge: ${versionGate.reason}.`;
+  console.log(logReason);
+  if ("majorHold" in versionGate && versionGate.majorHold) {
+    ensureMajorHoldLabel(cfg, versionGate.reason);
+  }
+  disableAutoMerge(cfg);
+  return true;
+}
+
+function qualifyingApproversLabel(): string {
+  return [...QUALIFYING_APPROVER_LOGINS].map((login) => JSON.stringify(login)).join(" or ");
+}
+
+function syncHumanAutoMerge(cfg: AutoMergeEnv): void {
+  const reviews = listPullRequestReviews(cfg);
+  if (!hasQualifyingApproval(reviews)) {
+    console.log(`Skipping auto-merge: no qualifying approval from ${qualifyingApproversLabel()}.`);
+    disableAutoMerge(cfg);
+    return;
+  }
+  if (!fetchCiPassedStateOnHead(cfg, cfg.token)) {
+    console.log(
+      `Skipping auto-merge: required ${JSON.stringify(CI_PASSED_CONTEXT)} check is not successful on the pull request head.`,
+    );
+    return;
+  }
+  enableAutoMerge(cfg);
+}
+
+function syncLowRiskBotAutoMerge(cfg: AutoMergeEnv): void {
+  if (!reviewerAlreadyApproved(cfg)) {
+    approvePullRequest(cfg);
+  } else {
+    console.log("Pull request already approved by the release app; skipping review.");
+  }
+  enableAutoMerge(cfg);
+}
+
 export function runAutoMerge(cfg: AutoMergeEnv): void {
   const decision = evaluateEligibility(cfg);
   if (!decision.eligible) {
@@ -472,51 +521,16 @@ export function runAutoMerge(cfg: AutoMergeEnv): void {
     return;
   }
 
-  if (decision.kind === "release") {
-    const files = fetchPullRequestFiles(cfg);
-    if (!releasePrFilesEligible(files)) {
-      console.log("Skipping auto-merge: release PR changed files are outside the allowlist or version-only contract.");
-      disableAutoMerge(cfg);
-      return;
-    }
-    const versionGate = evaluateReleaseVersionGate(files, cfg.prBody);
-    if (!versionGate.autoMerge) {
-      const logReason = `Skipping auto-merge: ${versionGate.reason}.`;
-      console.log(logReason);
-      if ("majorHold" in versionGate && versionGate.majorHold) {
-        ensureMajorHoldLabel(cfg, versionGate.reason);
-      }
-      disableAutoMerge(cfg);
-      return;
-    }
-  }
-
-  if (decision.kind === "human") {
-    const reviews = listPullRequestReviews(cfg);
-    if (!hasQualifyingApproval(reviews)) {
-      console.log(
-        `Skipping auto-merge: no qualifying approval from ${[...QUALIFYING_APPROVER_LOGINS].map((login) => JSON.stringify(login)).join(" or ")}.`,
-      );
-      disableAutoMerge(cfg);
-      return;
-    }
-    if (!fetchCiPassedStateOnHead(cfg, cfg.token)) {
-      console.log(
-        `Skipping auto-merge: required ${JSON.stringify(CI_PASSED_CONTEXT)} check is not successful on the pull request head.`,
-      );
-      return;
-    }
-    enableAutoMerge(cfg);
+  if (decision.kind === "release" && releaseMergeBlocked(cfg)) {
     return;
   }
 
-  if (!reviewerAlreadyApproved(cfg)) {
-    approvePullRequest(cfg);
-  } else {
-    console.log("Pull request already approved by the release app; skipping review.");
+  if (decision.kind === "human") {
+    syncHumanAutoMerge(cfg);
+    return;
   }
 
-  enableAutoMerge(cfg);
+  syncLowRiskBotAutoMerge(cfg);
 }
 
 function main(): void {
