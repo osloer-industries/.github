@@ -71,6 +71,8 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts
           npm run check
+          node --test scripts/test-gate-self.test.ts
+          node --experimental-strip-types --test scripts/test-count-suppressions.test.ts scripts/test-check-no-claude-md.test.ts
 
   sonarcloud-zero-issues-unit:
     name: SonarCloud zero issues unit tests
@@ -125,12 +127,6 @@ jobs:
         run: node --test .github/scripts/test-assert-nested-reusable-permissions.test.ts
       - name: Run zizmor action pin unit tests
         run: node --test .github/scripts/test-assert-zizmor-action-pin.test.ts
-      - name: Run gate self-tests
-        run: node --test .github/scripts/test-gate-self.test.ts
-      - name: Run suppression counter unit tests
-        run: node --experimental-strip-types --test .github/scripts/test-count-suppressions.test.ts
-      - name: Run check-no-claude-md unit tests
-        run: node --experimental-strip-types --test .github/scripts/test-check-no-claude-md.test.ts
 
   package-manager-unit:
     name: Package manager unit tests
