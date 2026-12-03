@@ -4,11 +4,10 @@ import {
   fieldsFromPullRequest,
   pullRequestNumbersFromPayload,
   resolvePullRequestFields,
-  workflowRunEligible,
   type PullRequestEventFields,
 } from "./auto-merge-event-context.ts";
 
-test("fieldsFromPullRequest rejects thin workflow_run stub without author", () => {
+test("fieldsFromPullRequest rejects thin pull request stub without author", () => {
   const fields = fieldsFromPullRequest({
     number: 9,
     head: { ref: "feature/x", sha: "abc" },
@@ -16,7 +15,7 @@ test("fieldsFromPullRequest rejects thin workflow_run stub without author", () =
   assert.equal(fields, null);
 });
 
-test("resolvePullRequestFields fetches when embedded PR is thin", () => {
+test("resolvePullRequestFields fetches when repository_dispatch has PR number only", () => {
   const fetched: PullRequestEventFields = {
     number: 9,
     authorLogin: "tn819",
@@ -26,16 +25,10 @@ test("resolvePullRequestFields fetches when embedded PR is thin", () => {
     body: "",
   };
   const fields = resolvePullRequestFields(
-    "workflow_run",
+    "repository_dispatch",
     {
-      workflow_run: {
-        conclusion: "success",
-        event: "pull_request",
-        name: "CI",
-        pull_requests: [{ number: 9, head: { ref: "feature/x", sha: "abc" } }],
-      },
+      client_payload: { pull_request_number: 9 },
     },
-    "CI",
     (_repo, _token, n) => (n === 9 ? fetched : null),
     "osloer-industries/demo",
     "token",
@@ -43,22 +36,17 @@ test("resolvePullRequestFields fetches when embedded PR is thin", () => {
   assert.deepEqual(fields, fetched);
 });
 
-test("workflowRunEligible rejects wrong workflow name", () => {
-  assert.equal(
-    workflowRunEligible(
-      { conclusion: "success", event: "pull_request", name: "Release" },
-      "CI",
-    ),
-    false,
-  );
+test("pullRequestNumbersFromPayload rejects invalid repository_dispatch payload", () => {
+  const numbers = pullRequestNumbersFromPayload("repository_dispatch", {
+    client_payload: { pull_request_number: "not-a-number" },
+  });
+  assert.deepEqual(numbers, []);
 });
 
 test("pullRequestNumbersFromPayload from pull_request", () => {
-  const numbers = pullRequestNumbersFromPayload(
-    "pull_request",
-    { pull_request: { number: 12 } },
-    "CI",
-  );
+  const numbers = pullRequestNumbersFromPayload("pull_request", {
+    pull_request: { number: 12 },
+  });
   assert.deepEqual(numbers, [12]);
 });
 
@@ -74,7 +62,6 @@ test("resolvePullRequestFields from pull_request without API", () => {
         head: { ref: "feature/x", sha: "abc123" },
       },
     },
-    "CI",
     () => {
       throw new Error("fetch should not run");
     },

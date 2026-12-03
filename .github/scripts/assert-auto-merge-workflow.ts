@@ -131,16 +131,22 @@ if (!reusable.includes("pull_request_review:") || !reusable.includes("types: [su
   fail(REUSABLE, "must listen for pull_request_review submitted to re-run when reviews land");
 }
 
-if (!reusable.includes("workflow_run:") || !reusable.includes("types: [completed]")) {
-  fail(REUSABLE, "must listen for workflow_run completed to re-run when CI finishes");
+if (reusable.includes("workflow_run:")) {
+  fail(REUSABLE, "must not use workflow_run trigger (zizmor dangerous-triggers); use repository_dispatch or workflow_call after ci-passed");
 }
 
-if (!reusable.includes("workflows: [CI]")) {
-  fail(REUSABLE, "workflow_run must watch the CI workflow by name");
+if (
+  !reusable.includes("repository_dispatch:") ||
+  !reusable.includes("types: [auto-merge-ci-passed]")
+) {
+  fail(
+    REUSABLE,
+    "must listen for repository_dispatch auto-merge-ci-passed to re-run when CI finishes",
+  );
 }
 
-if (!reusable.includes("inputs.ci-workflow-name")) {
-  fail(REUSABLE, "must expose ci-workflow-name workflow_call input");
+if (!reusable.includes("github.event.pull_request.head.repo.full_name == github.repository")) {
+  fail(REUSABLE, "must refuse fork pull_request / pull_request_review events (Sonar S7631)");
 }
 
 if (!reusable.includes("gh-api-paginate.ts")) {

@@ -63,7 +63,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `mutation-changed.yml` | Mutation (override with `job-name`) | `pull_request`, `push` to default branch, `merge_group` (`checks_requested`) on the caller CI workflow |
 | `node-setup-smoke.yml` | Setup smoke (matrix) | `pull_request`, `push` to default branch |
 | `workflow-security.yml` | Workflow security (actionlint + zizmor) | `pull_request`, `push` to default branch |
-| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `pull_request`, `pull_request_review` (submitted), `workflow_run` (CI completed) |
+| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `pull_request`, `pull_request_review` (submitted), `repository_dispatch` (`auto-merge-ci-passed`) |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
 
@@ -516,12 +516,12 @@ Approves and enables **auto-merge** (`gh pr merge --auto` only — merges comple
 
 **Re-evaluate on every synchronize:** eligibility runs on `opened`, `synchronize`, `reopened`, and `ready_for_review`. When a pull request stops being eligible (for example a human push onto a Dependabot branch), the workflow calls `gh pr merge --disable-auto` so a previously enabled auto-merge is cleared.
 
-**Re-run when review or CI lands:** the reusable also listens for `pull_request_review` (`submitted`, only `APPROVED` reviews start a run) and `workflow_run` (`completed` on the primary CI workflow — GitHub Actions does not emit `check_suite` for its own check runs). Trusted-human PRs get a second chance after **osloer-reviewer** approves or **`ci-passed`** turns green. Callers must forward the same three event sources and set `ci-workflow-name` when the CI workflow is not named `CI` (see example below).
+**Re-run when review or CI lands:** the reusable also listens for `pull_request_review` (`submitted`, only `APPROVED` reviews start a run) and **`repository_dispatch`** (`auto-merge-ci-passed` with `client_payload.pull_request_number`). Trusted-human PRs get a second chance after **osloer-reviewer** approves or **`ci-passed`** turns green. Do **not** use `workflow_run` (zizmor `dangerous-triggers`); instead add a final **`ci-passed`** job step that dispatches `auto-merge-ci-passed`, or a **`workflow_call`** job that `needs: ci-passed` and invokes this reusable (see examples below).
 
 **Eligibility (skipped cleanly when not met):**
 
 - **Trusted human** (`tn819`, including Cursor cloud agents that push as that login; `allow-human-prs: true`): **does not** self-approve. Enables squash auto-merge only when (1) the latest review from **`osloer-reviewer[bot]`** is `APPROVED`, and (2) a completed check run named **`ci-passed`** on the current head commit has `conclusion: success`. **`greptile-apps[bot]`** approvals are intentionally **not** qualifying — Greptile is advisory; the org merge app is the controlled trust anchor and matches branch-protection review intent.
-- **Dependabot** (`github.event.pull_request.user.login == 'dependabot[bot]'`): only `version-update:semver-patch` or `version-update:semver-minor` — **majors never auto-merge**. **Grouped updates** scan every commit message on the branch; if **any** dependency in the group is a major semver bump, auto-merge is refused. **Mixed-author branches** (non-Dependabot commits on the Dependabot branch) skip metadata fetch and auto-merge. **Cooldown** is enforced in each repo’s `dependabot.yml` (`minimum release age`); the org typescript-node-template defaults are major **30** days, minor **7** days, patch **3** days (and default group **7** days). The reusable workflow does not duplicate that policy because release age is not available reliably from the GitHub API without extra secrets.
+- **Dependabot** (`github.event.pull_request.user.login == 'dependabot[bot]'`): only `version-update:semver-patch` or `version-update:semver-minor` — **majors never auto-merge**. **Grouped updates** scan every commit message on the branch; if **any** dependency in the group is a major semver bump, auto-merge is refused. **Mixed-author or tampered branches** (non-Dependabot commits, a non-Dependabot committer, or unsigned commits on the Dependabot branch) skip metadata fetch and auto-merge without failing the job. **Cooldown** is enforced in each repo’s `dependabot.yml` (`minimum release age`); the org typescript-node-template defaults are major **30** days, minor **7** days, patch **3** days (and default group **7** days). The reusable workflow does not duplicate that policy because release age is not available reliably from the GitHub API without extra secrets.
 - **Release Please** (`osloer-reviewer[bot]`, head ref `release-please--*`, file allowlist): only `CHANGELOG.md`, `**/CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `package-lock.json`, and `version.txt`; `package.json` / `package-lock.json` diffs must touch the `version` field only (verified via the pull request files API).
 - **Release Please semver gate:** patch and minor bumps on **1.0.0 and later** auto-merge when there are no breaking markers. **Pre-1.0 minors always need a human** (only pre-1.0 **patch** releases auto-merge). Skips auto-merge when the major version increases, when the PR body or CHANGELOG diff contains `BREAKING CHANGE` or `⚠ BREAKING CHANGES`, or when the manifest cannot be parsed (fail closed). Major or breaking releases get label **`release:major-hold`** once (or a comment if labeling fails).
 
@@ -541,9 +541,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted]
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  repository_dispatch:
+    types: [auto-merge-ci-passed]
 
 permissions:
   contents: read
@@ -551,18 +550,20 @@ permissions:
   checks: read
 
 concurrency:
-  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.ref }}
+  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.client_payload.pull_request_number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   auto-merge:
     if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
-      (github.event_name == 'pull_request_review' && github.event.pull_request.draft == false && github.event.review.state == 'APPROVED') ||
-      (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'pull_request' &&
-        github.event.workflow_run.name == 'CI')
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.draft == false &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request_review' &&
+        github.event.pull_request.draft == false &&
+        github.event.review.state == 'APPROVED' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'repository_dispatch' && github.event.action == 'auto-merge-ci-passed')
     uses: osloer-industries/.github/.github/workflows/auto-merge.yml@REUSABLES_SHA # v0.x.y
     with:
       release-app-id: ${{ vars.OSLOER_RELEASE_APP_ID }}
@@ -570,10 +571,30 @@ jobs:
       allow-release-prs: true
       allow-dependabot: true
       allow-human-prs: true
-      ci-workflow-name: CI
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 ```
+
+**After `ci-passed` succeeds on pull requests**, dispatch `auto-merge-ci-passed` from the aggregate job (this repository’s [`ci.yml`](.github/workflows/ci.yml) does this inline). Example tail step on the job named `ci-passed`:
+
+```yaml
+      - name: Re-run auto-merge after green ci-passed (pull requests)
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
+            -f event_type=auto-merge-ci-passed \
+            -f "client_payload[pull_request_number]=${{ github.event.pull_request.number }}"
+```
+
+That job needs `permissions: contents: write` (and `pull-requests: read`) so `GITHUB_TOKEN` can create the dispatch event.
+
+**Alternative (no dispatch):** add a job that `needs: ci-passed` and `uses:` this reusable with `workflow_call` on the same `pull_request` CI workflow run — the reusable inherits the caller’s `pull_request` payload.
 
 `merge-method` is `squash` (default), `merge`, or `rebase`. This repository’s [`.github/workflows/auto-merge.yml`](.github/workflows/auto-merge.yml) direct `pull_request` trigger inherits the same `squash` default via the `MERGE_METHOD` expression fallback when callers omit `merge-method`.
 

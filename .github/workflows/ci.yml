@@ -458,7 +458,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -471,3 +472,15 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: node .github/scripts/ci-passed-gate.ts
+      - name: Re-run auto-merge after green ci-passed (pull requests)
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.draft == false &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
+            -f event_type=auto-merge-ci-passed \
+            -f "client_payload[pull_request_number]=${{ github.event.pull_request.number }}"

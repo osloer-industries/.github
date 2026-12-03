@@ -5,9 +5,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted]
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  repository_dispatch:
+    types: [auto-merge-ci-passed]
   workflow_call:
     inputs:
       release-app-id:
@@ -30,10 +29,6 @@ on:
         description: Enable auto-merge for trusted human authors (after org review + ci-passed)
         type: boolean
         default: true
-      ci-workflow-name:
-        description: Primary CI workflow name to watch via workflow_run (must match caller workflow name)
-        type: string
-        default: CI
     secrets:
       RELEASE_APP_PRIVATE_KEY:
         description: PEM private key for the release GitHub App
@@ -45,7 +40,7 @@ permissions:
   checks: read
 
 concurrency:
-  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.ref }}
+  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.client_payload.pull_request_number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -54,12 +49,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
-      (github.event_name == 'pull_request_review' && github.event.pull_request.draft == false && github.event.review.state == 'APPROVED') ||
-      (github.event_name == 'workflow_run' &&
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'pull_request' &&
-        github.event.workflow_run.name == (inputs.ci-workflow-name || 'CI'))
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.draft == false &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'pull_request_review' &&
+        github.event.pull_request.draft == false &&
+        github.event.review.state == 'APPROVED' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'repository_dispatch' && github.event.action == 'auto-merge-ci-passed')
     permissions:
       contents: read
       pull-requests: read
@@ -90,7 +87,6 @@ jobs:
           GITHUB_EVENT_PATH: ${{ github.event_path }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CI_WORKFLOW_NAME: ${{ inputs.ci-workflow-name || 'CI' }}
         run: node reusables/.github/scripts/auto-merge-event-context.ts
       - name: Repository auto-merge safety preflight
         id: repository-preflight

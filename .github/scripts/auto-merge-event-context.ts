@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Resolve pull request fields for auto-merge across pull_request, pull_request_review,
- * and workflow_run events (and workflow_call callers that forward those events).
+ * repository_dispatch, and workflow_call callers that forward pull_request events).
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -30,11 +30,8 @@ export interface GithubPullRequestLike {
 
 interface GithubEventPayload {
   pull_request?: GithubPullRequestLike;
-  workflow_run?: {
-    conclusion?: string;
-    event?: string;
-    name?: string;
-    pull_requests?: GithubPullRequestLike[];
+  client_payload?: {
+    pull_request_number?: number | string;
   };
 }
 
@@ -84,39 +81,30 @@ export function fieldsFromPullRequest(
   };
 }
 
-export function workflowRunEligible(
-  workflowRun: GithubEventPayload["workflow_run"],
-  workflowName: string,
-): boolean {
-  if (workflowRun === undefined) {
-    return false;
+function pullRequestNumberFromClientPayload(
+  payload: GithubEventPayload,
+): number | null {
+  const raw = payload.client_payload?.pull_request_number;
+  if (raw === undefined || raw === null) {
+    return null;
   }
-  const conclusion = (workflowRun.conclusion ?? "").trim().toLowerCase();
-  if (conclusion !== "success") {
-    return false;
+  const n = typeof raw === "number" ? raw : Number(String(raw).trim());
+  if (!Number.isInteger(n) || n <= 0) {
+    return null;
   }
-  if ((workflowRun.event ?? "").trim() !== "pull_request") {
-    return false;
-  }
-  return (workflowRun.name ?? "").trim() === workflowName.trim();
+  return n;
 }
 
 export function pullRequestNumbersFromPayload(
   eventName: string,
   payload: GithubEventPayload,
-  workflowName: string,
 ): number[] {
   const normalized = eventName.trim();
   const numbers = new Set<number>();
-  if (normalized === "workflow_run") {
-    if (!workflowRunEligible(payload.workflow_run, workflowName)) {
-      return [];
-    }
-    for (const pr of payload.workflow_run?.pull_requests ?? []) {
-      const n = pr.number;
-      if (n !== undefined && Number.isInteger(n) && n > 0) {
-        numbers.add(n);
-      }
+  if (normalized === "repository_dispatch") {
+    const n = pullRequestNumberFromClientPayload(payload);
+    if (n !== null) {
+      numbers.add(n);
     }
     return [...numbers];
   }
@@ -178,7 +166,6 @@ export function fetchPullRequestFieldsViaGh(
 export function resolvePullRequestFields(
   eventName: string,
   payload: GithubEventPayload,
-  workflowName: string,
   fetchPullRequest: FetchPullRequestFn,
   repository: string,
   token: string,
@@ -191,7 +178,7 @@ export function resolvePullRequestFields(
     }
   }
 
-  const numbers = pullRequestNumbersFromPayload(eventName, payload, workflowName);
+  const numbers = pullRequestNumbersFromPayload(eventName, payload);
   for (const prNumber of numbers) {
     const fetched = fetchPullRequest(repository, token, prNumber);
     if (fetched !== null && !fetched.draft) {
@@ -207,7 +194,6 @@ export function emitPullRequestContextFromEnv(
 ): void {
   const eventName = (env.GITHUB_EVENT_NAME ?? "").trim();
   const eventPath = (env.GITHUB_EVENT_PATH ?? "").trim();
-  const workflowName = (env.CI_WORKFLOW_NAME ?? "CI").trim();
   const repository = (env.GITHUB_REPOSITORY ?? "").trim();
   const token = (env.GITHUB_TOKEN ?? "").trim();
 
@@ -224,15 +210,17 @@ export function emitPullRequestContextFromEnv(
     process.exit(1);
   }
 
-  if (eventName === "workflow_run" && token.length === 0) {
-    console.error("::error::GITHUB_TOKEN is required for workflow_run pull request resolution.");
+  if (
+    (eventName === "repository_dispatch" || eventName === "workflow_call") &&
+    token.length === 0
+  ) {
+    console.error("::error::GITHUB_TOKEN is required for pull request resolution via API.");
     process.exit(1);
   }
 
   const fields = resolvePullRequestFields(
     eventName,
     payload,
-    workflowName,
     fetchPullRequest,
     repository,
     token,
