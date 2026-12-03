@@ -21,9 +21,47 @@ test("dependabotCommitsTrustworthy rejects mixed authors", () => {
 
 test("dependabotCommitsTrustworthy accepts dependabot-only commits", () => {
   assert.deepEqual(
-    dependabotCommitsTrustworthy([{ author: { login: "dependabot[bot]" } }]),
+    dependabotCommitsTrustworthy([
+      {
+        author: { login: "dependabot[bot]" },
+        committer: { login: "dependabot[bot]" },
+        commit: { verification: { verified: true, reason: "valid" } },
+      },
+    ]),
     { proceed: true },
   );
+});
+
+test("dependabotCommitsTrustworthy rejects human recommitted dependabot commits", () => {
+  const tampered = dependabotCommitsTrustworthy([
+    {
+      author: { login: "dependabot[bot]" },
+      committer: { login: "tn819" },
+      commit: { verification: { verified: false, reason: "unsigned" } },
+    },
+  ]);
+  assert.equal(tampered.proceed, false);
+  if (tampered.proceed) {
+    assert.fail("expected tampered commit refusal");
+  }
+  assert.match(tampered.reason, /tn819/);
+  assert.match(tampered.reason, /recommitted/i);
+});
+
+test("dependabotCommitsTrustworthy rejects unsigned dependabot commits", () => {
+  const unsigned = dependabotCommitsTrustworthy([
+    {
+      author: { login: "dependabot[bot]" },
+      committer: { login: "dependabot[bot]" },
+      commit: { verification: { verified: false, reason: "unsigned" } },
+    },
+  ]);
+  assert.equal(unsigned.proceed, false);
+  if (unsigned.proceed) {
+    assert.fail("expected unsigned commit refusal");
+  }
+  assert.match(unsigned.reason, /verified Dependabot signature/i);
+  assert.match(unsigned.reason, /unsigned/);
 });
 
 test("parseDependabotCommitMetadata reads update type and group", () => {
