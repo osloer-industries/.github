@@ -71,6 +71,10 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts
           npm run check
+      - name: Phase 1 gate unit tests (requires npm ci in this job)
+        working-directory: .github
+        run: |
+          set -euo pipefail
           node --test scripts/test-gate-self.test.ts
           node --experimental-strip-types --test scripts/test-count-suppressions.test.ts scripts/test-check-no-claude-md.test.ts
 
