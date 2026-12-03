@@ -27,6 +27,10 @@ import {
   RELEASE_MAJOR_HOLD_LABEL,
   evaluateReleaseVersionGate,
 } from "./release-please-version-gate.ts";
+import {
+  flattenCheckRunsFromSlurpPages,
+  parseGhApiSlurpStdout,
+} from "./gh-api-paginate.ts";
 
 export interface AutoMergeEnv {
   allowDependabot: boolean;
@@ -42,6 +46,8 @@ export interface AutoMergeEnv {
   dependabotDependencyGroup: string;
   prBody: string;
   token: string;
+  /** GITHUB_TOKEN (or equivalent) for read-only checks:read API calls. */
+  checksReadToken: string;
 }
 
 const MERGE_METHODS = new Set(["squash", "merge", "rebase"]);
@@ -126,7 +132,12 @@ export function parseEnv(env: NodeJS.ProcessEnv): AutoMergeEnv {
     console.error("::error::GITHUB_APP_TOKEN is required.");
     process.exit(1);
   }
-  return { ...parseEnvCore(env), token };
+  const checksReadToken = (env.GITHUB_CHECKS_READ_TOKEN ?? env.GITHUB_TOKEN ?? "").trim();
+  if (checksReadToken.length === 0) {
+    console.error("::error::GITHUB_CHECKS_READ_TOKEN or GITHUB_TOKEN is required.");
+    process.exit(1);
+  }
+  return { ...parseEnvCore(env), token, checksReadToken };
 }
 
 export function emitAutoMergeEligibility(env: NodeJS.ProcessEnv): void {
@@ -311,10 +322,7 @@ export function ciPassedSuccessfulOnHead(checkRuns: CheckRunLike[]): boolean {
   return false;
 }
 
-export function fetchCiPassedStateOnHead(
-  cfg: AutoMergeEnv,
-  token: string,
-): boolean {
+export function fetchCiPassedStateOnHead(cfg: AutoMergeEnv): boolean {
   if (cfg.headSha.trim().length === 0) {
     console.error("::error::PR_HEAD_SHA is required to verify ci-passed on the pull request head.");
     process.exit(1);
@@ -324,22 +332,23 @@ export function fetchCiPassedStateOnHead(
       "api",
       `repos/${cfg.repository}/commits/${cfg.headSha}/check-runs`,
       "--paginate",
+      "--slurp",
     ],
-    token,
+    cfg.checksReadToken,
     cfg.repository,
   );
   if (!result.ok) {
     console.error(`::error::Failed to list check runs for head commit: ${result.stderr.trim()}`);
     process.exit(1);
   }
-  let parsed: { check_runs?: CheckRunLike[] };
+  let pages: { check_runs?: CheckRunLike[] }[];
   try {
-    parsed = JSON.parse(result.stdout) as { check_runs?: CheckRunLike[] };
+    pages = parseGhApiSlurpStdout(result.stdout) as { check_runs?: CheckRunLike[] }[];
   } catch {
     console.error("::error::Failed to parse check runs JSON from gh api.");
     process.exit(1);
   }
-  const runs = parsed.check_runs ?? [];
+  const runs = flattenCheckRunsFromSlurpPages(pages);
   return ciPassedSuccessfulOnHead(runs);
 }
 
@@ -495,7 +504,7 @@ function syncHumanAutoMerge(cfg: AutoMergeEnv): void {
     disableAutoMerge(cfg);
     return;
   }
-  if (!fetchCiPassedStateOnHead(cfg, cfg.token)) {
+  if (!fetchCiPassedStateOnHead(cfg)) {
     console.log(
       `Skipping auto-merge: required ${JSON.stringify(CI_PASSED_CONTEXT)} check is not successful on the pull request head.`,
     );

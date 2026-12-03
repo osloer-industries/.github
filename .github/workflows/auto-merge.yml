@@ -5,7 +5,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted]
-  check_suite:
+  workflow_run:
+    workflows: [CI]
     types: [completed]
   workflow_call:
     inputs:
@@ -29,6 +30,10 @@ on:
         description: Enable auto-merge for trusted human authors (after org review + ci-passed)
         type: boolean
         default: true
+      ci-workflow-name:
+        description: Primary CI workflow name to watch via workflow_run (must match caller workflow name)
+        type: string
+        default: CI
     secrets:
       RELEASE_APP_PRIVATE_KEY:
         description: PEM private key for the release GitHub App
@@ -40,7 +45,7 @@ permissions:
   checks: read
 
 concurrency:
-  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.check_suite.pull_requests[0].number || github.ref }}
+  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +56,10 @@ jobs:
     if: >-
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
       (github.event_name == 'pull_request_review' && github.event.pull_request.draft == false && github.event.review.state == 'APPROVED') ||
-      (github.event_name == 'check_suite' && github.event.check_suite.conclusion == 'success')
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.name == (inputs.ci-workflow-name || 'CI'))
     permissions:
       contents: read
       pull-requests: read
@@ -68,6 +76,7 @@ jobs:
             .github/scripts/auto-merge-event-context.ts
             .github/scripts/auto-merge-repository-preflight.ts
             .github/scripts/dependabot-auto-merge-preflight.ts
+            .github/scripts/gh-api-paginate.ts
             .github/scripts/release-please-version-gate.ts
           sparse-checkout-cone-mode: true
           persist-credentials: false
@@ -79,6 +88,9 @@ jobs:
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI_WORKFLOW_NAME: ${{ inputs.ci-workflow-name || 'CI' }}
         run: node reusables/.github/scripts/auto-merge-event-context.ts
       - name: Repository auto-merge safety preflight
         id: repository-preflight
@@ -133,8 +145,7 @@ jobs:
       - name: Mint osloer-reviewer installation token
         if: >-
           steps.pr-context.outputs.proceed == 'true' &&
-          steps.repository-preflight.outputs.proceed == 'true' &&
-          steps.auto-merge-eligibility.outputs.eligible == 'true'
+          steps.repository-preflight.outputs.proceed == 'true'
         id: release-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -148,10 +159,10 @@ jobs:
       - name: Sync auto-merge state
         if: >-
           steps.pr-context.outputs.proceed == 'true' &&
-          steps.repository-preflight.outputs.proceed == 'true' &&
-          steps.auto-merge-eligibility.outputs.eligible == 'true'
+          steps.repository-preflight.outputs.proceed == 'true'
         env:
           GITHUB_APP_TOKEN: ${{ steps.release-app-token.outputs.token }}
+          GITHUB_CHECKS_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PULL_REQUEST_NUMBER: ${{ steps.pr-context.outputs.pull_request_number }}
           PR_AUTHOR_LOGIN: ${{ steps.pr-context.outputs.author_login }}

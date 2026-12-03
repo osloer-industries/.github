@@ -131,8 +131,20 @@ if (!reusable.includes("pull_request_review:") || !reusable.includes("types: [su
   fail(REUSABLE, "must listen for pull_request_review submitted to re-run when reviews land");
 }
 
-if (!reusable.includes("check_suite:") || !reusable.includes("types: [completed]")) {
-  fail(REUSABLE, "must listen for check_suite completed to re-run when CI finishes");
+if (!reusable.includes("workflow_run:") || !reusable.includes("types: [completed]")) {
+  fail(REUSABLE, "must listen for workflow_run completed to re-run when CI finishes");
+}
+
+if (!reusable.includes("workflows: [CI]")) {
+  fail(REUSABLE, "workflow_run must watch the CI workflow by name");
+}
+
+if (!reusable.includes("inputs.ci-workflow-name")) {
+  fail(REUSABLE, "must expose ci-workflow-name workflow_call input");
+}
+
+if (!reusable.includes("gh-api-paginate.ts")) {
+  fail(REUSABLE, "must sparse-checkout gh-api-paginate.ts");
 }
 
 if (!reusable.includes("auto-merge-event-context.ts")) {
@@ -209,8 +221,18 @@ if (!reusable.includes("Sync auto-merge state")) {
   fail(REUSABLE, "final step must sync auto-merge (enable or disable)");
 }
 
-if (!reusable.includes("steps.auto-merge-eligibility.outputs.eligible == 'true'")) {
-  fail(REUSABLE, "token mint and sync must gate on auto-merge eligibility");
+const syncStep = /- name: Sync auto-merge state[\s\S]*?run: node/m.exec(reusable);
+if (syncStep === null) {
+  fail(REUSABLE, "missing Sync auto-merge state step");
+} else if (syncStep[0].includes("auto-merge-eligibility.outputs.eligible")) {
+  fail(
+    REUSABLE,
+    "Sync auto-merge state must run when ineligible so prior auto-merge can be disabled",
+  );
+}
+
+if (!reusable.includes("GITHUB_CHECKS_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}")) {
+  fail(REUSABLE, "sync must pass GITHUB_TOKEN for checks:read API calls");
 }
 
 if (reusable.includes("persist-credentials: true")) {

@@ -31,6 +31,7 @@ function baseCfg(overrides: Partial<AutoMergeEnv> = {}): AutoMergeEnv {
     dependabotDependencyGroup: "",
     prBody: "",
     token: "token",
+    checksReadToken: "checks-token",
     ...overrides,
   };
 }

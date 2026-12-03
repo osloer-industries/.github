@@ -63,7 +63,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `mutation-changed.yml` | Mutation (override with `job-name`) | `pull_request`, `push` to default branch, `merge_group` (`checks_requested`) on the caller CI workflow |
 | `node-setup-smoke.yml` | Setup smoke (matrix) | `pull_request`, `push` to default branch |
 | `workflow-security.yml` | Workflow security (actionlint + zizmor) | `pull_request`, `push` to default branch |
-| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `pull_request`, `pull_request_review` (submitted), `check_suite` (completed) |
+| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `pull_request`, `pull_request_review` (submitted), `workflow_run` (CI completed) |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
 
@@ -516,7 +516,7 @@ Approves and enables **auto-merge** (`gh pr merge --auto` only — merges comple
 
 **Re-evaluate on every synchronize:** eligibility runs on `opened`, `synchronize`, `reopened`, and `ready_for_review`. When a pull request stops being eligible (for example a human push onto a Dependabot branch), the workflow calls `gh pr merge --disable-auto` so a previously enabled auto-merge is cleared.
 
-**Re-run when review or CI lands:** the reusable also listens for `pull_request_review` (`submitted`, only `APPROVED` reviews start a run) and `check_suite` (`completed` with `conclusion: success`) so trusted-human PRs get a second chance after **osloer-reviewer** approves or **`ci-passed`** turns green. Callers must forward the same three event sources (see example below).
+**Re-run when review or CI lands:** the reusable also listens for `pull_request_review` (`submitted`, only `APPROVED` reviews start a run) and `workflow_run` (`completed` on the primary CI workflow — GitHub Actions does not emit `check_suite` for its own check runs). Trusted-human PRs get a second chance after **osloer-reviewer** approves or **`ci-passed`** turns green. Callers must forward the same three event sources and set `ci-workflow-name` when the CI workflow is not named `CI` (see example below).
 
 **Eligibility (skipped cleanly when not met):**
 
@@ -541,7 +541,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   pull_request_review:
     types: [submitted]
-  check_suite:
+  workflow_run:
+    workflows: [CI]
     types: [completed]
 
 permissions:
@@ -550,7 +551,7 @@ permissions:
   checks: read
 
 concurrency:
-  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.check_suite.pull_requests[0].number || github.ref }}
+  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -558,7 +559,10 @@ jobs:
     if: >-
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false) ||
       (github.event_name == 'pull_request_review' && github.event.pull_request.draft == false && github.event.review.state == 'APPROVED') ||
-      (github.event_name == 'check_suite' && github.event.check_suite.conclusion == 'success')
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.name == 'CI')
     uses: osloer-industries/.github/.github/workflows/auto-merge.yml@REUSABLES_SHA # v0.x.y
     with:
       release-app-id: ${{ vars.OSLOER_RELEASE_APP_ID }}
@@ -566,6 +570,7 @@ jobs:
       allow-release-prs: true
       allow-dependabot: true
       allow-human-prs: true
+      ci-workflow-name: CI
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 ```
