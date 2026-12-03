@@ -6,7 +6,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "check": "npm run check:no-claude-md && npm run lint:ox && npm run lint:suppressions && npm run lint:deps && npm run typecheck && npm run lint:md:config && npm run lint:knip",
+    "check": "npm run check:no-claude-md && npm run lint:ox && npm run lint:suppressions && npm run lint:deps && npm run typecheck && npm run lint:md:tools && npm run lint:md:config && npm run lint:knip",
     "check:fast": "npm run lint:ox && npm run lint:suppressions && npm run check:no-claude-md && npm run lint:deps && npm run typecheck",
     "precommit": "npm run check:fast",
     "check:no-claude-md": "node --experimental-strip-types scripts/check-no-claude-md.ts",
@@ -15,6 +15,7 @@
     "lint:deps": "node --experimental-strip-types scripts/lint-deps.ts",
     "lint:knip": "knip",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.agents-md-gate.json",
+    "lint:md:tools": "markdownlint-cli2 --version",
     "lint:md:config": "node --experimental-strip-types scripts/lint-org-workflow-block-md.ts"
   },
   "devDependencies": {

@@ -17,7 +17,7 @@ try {
   const target = join(tempDir, "agents-org-workflow-block.wrap.md");
   writeFileSync(target, wrapped, "utf8");
   execFileSync(
-    "markdownlint-cli2",
+    join(dotGithub, "node_modules", ".bin", "markdownlint-cli2"),
     ["--config", ".markdownlint-cli2.jsonc", target],
     { cwd: dotGithub, stdio: "inherit" },
   );
