@@ -21,9 +21,31 @@ test("dependabotCommitsTrustworthy rejects mixed authors", () => {
 
 test("dependabotCommitsTrustworthy accepts dependabot-only commits", () => {
   assert.deepEqual(
-    dependabotCommitsTrustworthy([{ author: { login: "dependabot[bot]" } }]),
+    dependabotCommitsTrustworthy([
+      {
+        author: { login: "dependabot[bot]" },
+        committer: { login: "dependabot[bot]" },
+        commit: { verification: { verified: true, reason: "valid" } },
+      },
+    ]),
     { proceed: true },
   );
+});
+
+test("dependabotCommitsTrustworthy rejects human recommitted dependabot commits", () => {
+  const tampered = dependabotCommitsTrustworthy([
+    {
+      author: { login: "dependabot[bot]" },
+      committer: { login: "tn819" },
+      commit: { verification: { verified: false, reason: "unsigned" } },
+    },
+  ]);
+  assert.equal(tampered.proceed, false);
+  if (tampered.proceed) {
+    assert.fail("expected tampered commit refusal");
+  }
+  assert.match(tampered.reason, /tn819/);
+  assert.match(tampered.reason, /signature|recommitted/i);
 });
 
 test("parseDependabotCommitMetadata reads update type and group", () => {

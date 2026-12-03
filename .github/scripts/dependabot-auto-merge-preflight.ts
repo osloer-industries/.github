@@ -12,8 +12,12 @@ import { DEPENDABOT_LOGIN } from "./auto-merge-eligibility.ts";
 const GH_BIN_CANDIDATES = ["/usr/bin/gh", "/bin/gh"] as const;
 
 export interface PullRequestCommitLike {
-  commit?: { message?: string };
+  commit?: {
+    message?: string;
+    verification?: { verified?: boolean; reason?: string | null };
+  };
   author?: { login?: string | null };
+  committer?: { login?: string | null };
 }
 
 function resolveGhBinary(): string {
@@ -49,6 +53,10 @@ function ghApi(
   };
 }
 
+function dependabotLoginMatches(login: string | null | undefined): boolean {
+  return (login ?? "").trim().toLowerCase() === DEPENDABOT_LOGIN.toLowerCase();
+}
+
 export function dependabotCommitsTrustworthy(
   commits: PullRequestCommitLike[],
 ): { proceed: true } | { proceed: false; reason: string } {
@@ -56,17 +64,37 @@ export function dependabotCommitsTrustworthy(
     return { proceed: false, reason: "Dependabot pull request has no commits." };
   }
   for (const commit of commits) {
-    const login = (commit.author?.login ?? "").trim();
-    if (login.length === 0) {
+    const authorLogin = (commit.author?.login ?? "").trim();
+    if (authorLogin.length === 0) {
       return {
         proceed: false,
         reason: "Dependabot pull request includes a commit with no GitHub author login.",
       };
     }
-    if (login.toLowerCase() !== DEPENDABOT_LOGIN.toLowerCase()) {
+    if (!dependabotLoginMatches(authorLogin)) {
       return {
         proceed: false,
-        reason: `Dependabot pull request includes commits from ${JSON.stringify(login)}; skipping auto-merge metadata fetch.`,
+        reason: `Dependabot pull request includes commits from ${JSON.stringify(authorLogin)}; skipping auto-merge metadata fetch.`,
+      };
+    }
+
+    const committerLogin = (commit.committer?.login ?? "").trim();
+    if (committerLogin.length > 0 && !dependabotLoginMatches(committerLogin)) {
+      return {
+        proceed: false,
+        reason: `Dependabot pull request includes a commit recommitted by ${JSON.stringify(committerLogin)}; skipping auto-merge metadata fetch.`,
+      };
+    }
+
+    const verification = commit.commit?.verification;
+    if (verification && verification.verified !== true) {
+      const detail =
+        typeof verification.reason === "string" && verification.reason.length > 0
+          ? ` (${verification.reason})`
+          : "";
+      return {
+        proceed: false,
+        reason: `Dependabot pull request includes a commit without a verified Dependabot signature${detail}; skipping auto-merge metadata fetch.`,
       };
     }
   }
