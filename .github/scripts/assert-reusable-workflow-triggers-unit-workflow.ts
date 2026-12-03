@@ -1,20 +1,11 @@
 /**
  * Contract checks for the standalone reusable-workflow-triggers-unit workflow.
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOW = ".github/workflows/reusable-workflow-triggers-unit.yml";
 const CI_WORKFLOW = ".github/workflows/ci.yml";
 const CHECK_NAME = "Reusable workflow trigger unit tests";
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
 
 let failed = false;
 
@@ -23,8 +14,8 @@ function fail(path: string, message: string): void {
   failed = true;
 }
 
-const workflow = load(WORKFLOW);
-const ci = load(CI_WORKFLOW);
+const workflow = readRequiredFile(WORKFLOW);
+const ci = readRequiredFile(CI_WORKFLOW);
 
 if (!workflow.includes("pull_request:")) {
   fail(WORKFLOW, "must trigger on pull_request");

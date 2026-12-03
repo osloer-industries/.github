@@ -3,7 +3,7 @@
  * contents, pull requests, and workflows so ref updates succeed when main changes
  * .github/workflows (otherwise GitHub returns 403 on POST /git/refs).
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOW = ".github/workflows/release-please.yml";
 
@@ -14,15 +14,6 @@ const REQUIRED_WITH_LINES = [
   "permission-pull-requests: write",
   "permission-workflows: write",
 ] as const;
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
 
 function stepBlock(yaml: string, stepId: string): string | null {
   const marker = `id: ${stepId}`;
@@ -38,7 +29,7 @@ function stepBlock(yaml: string, stepId: string): string | null {
   return rest.slice(0, nextStep);
 }
 
-const yaml = load(WORKFLOW);
+const yaml = readRequiredFile(WORKFLOW);
 let failed = false;
 
 for (const stepId of TOKEN_STEP_IDS) {

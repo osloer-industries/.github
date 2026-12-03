@@ -4,8 +4,9 @@
  * `if:` skips those jobs), so each nesting job must grant every permission the
  * nested reusable requests.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOWS_DIR = ".github/workflows";
 
@@ -79,15 +80,6 @@ function parseTopLevelJobId(line: string): string | undefined {
     return undefined;
   }
   return isWorkflowJobId(jobId) ? jobId : undefined;
-}
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
 }
 
 function parsePermissionBlock(lines: string[], startIndex: number): { perms: Set<string>; next: number } {
@@ -186,7 +178,7 @@ function fail(message: string): void {
 }
 
 const dependencyReviewPath = ".github/workflows/dependency-review.yml";
-const dependencyReviewYaml = load(dependencyReviewPath);
+const dependencyReviewYaml = readRequiredFile(dependencyReviewPath);
 
 if (!dependencyReviewYaml.includes("osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932")) {
   fail(
@@ -231,10 +223,7 @@ for (const marker of docMarkers) {
   }
 }
 
-const workflowFiles = readdirSync(WORKFLOWS_DIR).filter((name) => name.endsWith(".yml"));
-for (const file of workflowFiles) {
-  const path = join(WORKFLOWS_DIR, file);
-  const yaml = load(path);
+function checkNestedReusablePermissions(path: string, yaml: string): void {
   const lines = yaml.split("\n");
   let currentJob: string | undefined;
   for (const line of lines) {
@@ -243,20 +232,27 @@ for (const file of workflowFiles) {
       currentJob = jobId;
       continue;
     }
-    if (currentJob !== undefined && lineNestsExternalReusable(line)) {
-      const granted = jobPermissions(yaml, currentJob);
-      if (granted === null) {
-        fail(`${path} job ${currentJob}: nests external reusable but job not found`);
-      } else {
-        const missing = requiredNestedPermissionsMet(granted, OSV_NESTED_REUSABLE_PR_PERMISSIONS);
-        if (missing.length > 0) {
-          fail(
-            `${path} job ${currentJob}: nests external reusable but missing permissions ${missing.join(", ")}`,
-          );
-        }
-      }
+    if (currentJob === undefined || !lineNestsExternalReusable(line)) {
+      continue;
+    }
+    const granted = jobPermissions(yaml, currentJob);
+    if (granted === null) {
+      fail(`${path} job ${currentJob}: nests external reusable but job not found`);
+      continue;
+    }
+    const missing = requiredNestedPermissionsMet(granted, OSV_NESTED_REUSABLE_PR_PERMISSIONS);
+    if (missing.length > 0) {
+      fail(
+        `${path} job ${currentJob}: nests external reusable but missing permissions ${missing.join(", ")}`,
+      );
     }
   }
+}
+
+const workflowFiles = readdirSync(WORKFLOWS_DIR).filter((name) => name.endsWith(".yml"));
+for (const file of workflowFiles) {
+  const path = join(WORKFLOWS_DIR, file);
+  checkNestedReusablePermissions(path, readRequiredFile(path));
 }
 
 for (const jobId of ["osv-dependency-review"]) {

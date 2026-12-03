@@ -27,7 +27,7 @@ function baseCfg(overrides: Partial<AutoMergeEnv> = {}): AutoMergeEnv {
   };
 }
 
-test("dependabot update type eligibility", () => {
+void test("dependabot update type eligibility", () => {
   assert.equal(dependabotUpdateEligible("version-update:semver-patch", ""), true);
   assert.equal(dependabotUpdateEligible("version-update:semver-minor", ""), true);
   assert.equal(dependabotUpdateEligible("version-update:semver-major", ""), false);
@@ -35,13 +35,13 @@ test("dependabot update type eligibility", () => {
   assert.equal(dependabotUpdateEligible("", "dev-dependencies"), false);
 });
 
-test("release PR filename allowlist", () => {
+void test("release PR filename allowlist", () => {
   assert.equal(releasePrFilenameAllowed("CHANGELOG.md"), true);
   assert.equal(releasePrFilenameAllowed("packages/foo/CHANGELOG.md"), true);
   assert.equal(releasePrFilenameAllowed("README.md"), false);
 });
 
-test("package.json patch version-only", () => {
+void test("package.json patch version-only", () => {
   assert.equal(
     patchTouchesOnlyVersionField(`@@\n-"version": "1.0.0"\n+"version": "1.0.1"`),
     true,
@@ -49,7 +49,7 @@ test("package.json patch version-only", () => {
   assert.equal(patchTouchesOnlyVersionField(`@@\n+"description": "x"`), false);
 });
 
-test("releasePrFilesEligible", () => {
+void test("releasePrFilesEligible", () => {
   assert.equal(
     releasePrFilesEligible([
       { filename: "CHANGELOG.md" },
@@ -60,7 +60,7 @@ test("releasePrFilesEligible", () => {
   assert.equal(releasePrFilesEligible([{ filename: "src/index.ts" }]), false);
 });
 
-test("evaluateEligibility for authors", () => {
+void test("evaluateEligibility for authors", () => {
   assert.equal(evaluateEligibility(baseCfg()).eligible, true);
   assert.equal(
     evaluateEligibility(

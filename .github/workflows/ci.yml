@@ -62,7 +62,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: .github/package-lock.json
       - name: Typecheck and lint org scripts
@@ -71,7 +71,6 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts
           npm run check
-          npm run lint:md:config
 
   sonarcloud-zero-issues-unit:
     name: SonarCloud zero issues unit tests
@@ -126,6 +125,12 @@ jobs:
         run: node --test .github/scripts/test-assert-nested-reusable-permissions.test.ts
       - name: Run zizmor action pin unit tests
         run: node --test .github/scripts/test-assert-zizmor-action-pin.test.ts
+      - name: Run gate self-tests
+        run: node --test .github/scripts/test-gate-self.test.ts
+      - name: Run suppression counter unit tests
+        run: node --experimental-strip-types --test .github/scripts/test-count-suppressions.test.ts
+      - name: Run check-no-claude-md unit tests
+        run: node --experimental-strip-types --test .github/scripts/test-check-no-claude-md.test.ts
 
   package-manager-unit:
     name: Package manager unit tests

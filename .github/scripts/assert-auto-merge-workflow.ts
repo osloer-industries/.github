@@ -3,20 +3,11 @@
  * (actionlint + zizmor) does not enforce: sparse-checkout scripts, preflights,
  * gh --auto/--disable-auto only via auto-merge.ts, and org merge gates.
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const REUSABLE = ".github/workflows/auto-merge.yml";
 
 const FULL_SHA_RE = /@[0-9a-f]{40}\s+#\s+v[\d.]+\s*$/;
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
 
 function linesWithUses(yaml: string): { line: number; text: string }[] {
   const out: { line: number; text: string }[] = [];
@@ -118,7 +109,7 @@ function fail(path: string, message: string): void {
   failed = true;
 }
 
-const reusable = load(REUSABLE);
+const reusable = readRequiredFile(REUSABLE);
 
 if (!reusable.includes("types: [opened, synchronize, reopened, ready_for_review]")) {
   fail(
@@ -175,7 +166,7 @@ if (!reusable.includes("gh pr merge") && !reusable.includes("auto-merge.ts")) {
   fail(REUSABLE, "must enable merge through auto-merge.ts (gh pr merge --auto)");
 }
 
-const script = load(".github/scripts/auto-merge.ts");
+const script = readRequiredFile(".github/scripts/auto-merge.ts");
 if (!scriptCallsGhPrMergeAuto(script)) {
   fail(".github/scripts/auto-merge.ts", 'must call gh(["pr", "merge", ..., "--auto", ...]) only');
 }
@@ -219,7 +210,7 @@ if (!reusable.includes("release-please-version-gate.ts")) {
   fail(REUSABLE, "must sparse-checkout release-please-version-gate.ts");
 }
 
-const gateScript = load(".github/scripts/release-please-version-gate.ts");
+const gateScript = readRequiredFile(".github/scripts/release-please-version-gate.ts");
 if (!gateScript.includes("RELEASE_MAJOR_HOLD_LABEL")) {
   fail(".github/scripts/release-please-version-gate.ts", "must define release:major-hold label");
 }

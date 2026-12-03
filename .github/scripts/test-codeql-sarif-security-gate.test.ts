@@ -13,7 +13,7 @@ const SHIPPED_GATE = join(REPO_ROOT, ".github/scripts/run-shipped-codeql-gate.ts
 const FIXTURES = join(REPO_ROOT, ".github/test-fixtures/codeql-sarif");
 
 function runGate(sarifDir: string, failOn: string = "error") {
-  const env = { ...process.env, SARIF_DIR: sarifDir, FAIL_ON_SARIF_LEVEL: failOn };
+  const env: NodeJS.ProcessEnv = { ...process.env, SARIF_DIR: sarifDir, FAIL_ON_SARIF_LEVEL: failOn };
   delete env.GITHUB_STEP_SUMMARY;
   return spawnSync(process.execPath, [SHIPPED_GATE], {
     env,
@@ -21,7 +21,7 @@ function runGate(sarifDir: string, failOn: string = "error") {
   });
 }
 
-test("security extension error fails", () => {
+void test("security extension error fails", () => {
   const tmp = mkdtempSync(join(tmpdir(), "codeql-gate-fixture-"));
   copyFileSync(
     join(FIXTURES, "security-extension-error.sarif"),
@@ -35,7 +35,7 @@ test("security extension error fails", () => {
   );
 });
 
-test("non security note passes", () => {
+void test("non security note passes", () => {
   const tmp = mkdtempSync(join(tmpdir(), "codeql-gate-fixture-"));
   copyFileSync(
     join(FIXTURES, "non-security-note.sarif"),
@@ -49,7 +49,7 @@ test("non security note passes", () => {
   );
 });
 
-test("missing level uses rule default error", () => {
+void test("missing level uses rule default error", () => {
   const tmp = mkdtempSync(join(tmpdir(), "codeql-gate-fixture-"));
   copyFileSync(
     join(FIXTURES, "missing-level-rule-default-error.sarif"),
@@ -63,7 +63,7 @@ test("missing level uses rule default error", () => {
   );
 });
 
-test("no sarif files fails closed", () => {
+void test("no sarif files fails closed", () => {
   const tmp = mkdtempSync(join(tmpdir(), "codeql-gate-fixture-"));
   const result = runGate(tmp);
   assert.equal(
@@ -73,7 +73,7 @@ test("no sarif files fails closed", () => {
   );
 });
 
-test("invalid sarif fails closed", () => {
+void test("invalid sarif fails closed", () => {
   const tmp = mkdtempSync(join(tmpdir(), "codeql-gate-fixture-"));
   copyFileSync(join(FIXTURES, "invalid.sarif"), join(tmp, "broken.sarif"));
   const result = runGate(tmp);

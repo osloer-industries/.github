@@ -358,6 +358,36 @@ function isDocumentationAgentPath(rel: string): boolean {
   return false;
 }
 
+function repoPathLooksLikeUrlOrCommand(t: string): boolean {
+  if (/^https?:\/\//i.test(t) || t.includes(" ")) {
+    return true;
+  }
+  if (t.includes("~") || t.includes("<") || t.includes(":") || t.includes("*")) {
+    return true;
+  }
+  if (t.startsWith("@")) {
+    return true;
+  }
+  return /^(npm|bun|node|git|gh)\s/i.test(t);
+}
+
+function repoPathLooksLikeOwnerRepoSlug(t: string): boolean {
+  return (
+    !t.startsWith(".") &&
+    (/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(t) || /^[A-Za-z0-9_-]+\/\.github$/u.test(t))
+  );
+}
+
+function repoPathPositiveSignals(t: string): boolean {
+  if (t.startsWith("/") || t.startsWith("..")) {
+    return true;
+  }
+  if (t.includes("/") || t.startsWith(".")) {
+    return true;
+  }
+  return false;
+}
+
 export function looksLikeRepoPath(token: string): boolean {
   const t = normalizePathToken(token);
   if (t.length === 0 || t.length > 260) {
@@ -366,34 +396,16 @@ export function looksLikeRepoPath(token: string): boolean {
   if (isBareExtensionLiteral(t) || isExternalUiPath(t) || t === "/") {
     return false;
   }
-  if (/^https?:\/\//i.test(t) || t.includes(" ")) {
-    return false;
-  }
-  if (t.includes("~") || t.includes("<") || t.includes(":") || t.includes("*")) {
-    return false;
-  }
-  if (t.startsWith("@")) {
-    return false;
-  }
-  if (/^(npm|bun|node|git|gh)\s/i.test(t)) {
+  if (repoPathLooksLikeUrlOrCommand(t)) {
     return false;
   }
   if (SYMBOLIC_FILENAMES.has(t)) {
     return false;
   }
-  if (t.startsWith("/") || t.startsWith("..")) {
-    return true;
-  }
-  if (
-    !t.startsWith(".") &&
-    (/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(t) || /^[A-Za-z0-9_-]+\/\.github$/u.test(t))
-  ) {
+  if (repoPathLooksLikeOwnerRepoSlug(t)) {
     return false;
   }
-  if (!t.includes("/") && !t.startsWith(".")) {
-    return false;
-  }
-  return true;
+  return repoPathPositiveSignals(t);
 }
 
 export function staticGlobPrefix(token: string): string {

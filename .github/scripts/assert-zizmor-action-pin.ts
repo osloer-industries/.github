@@ -2,8 +2,9 @@
  * Single source of truth: zizmor-action SHA and pinned zizmor CLI version in workflow-security.yml.
  * Emits GITHUB_OUTPUT (zizmor-action-ref, zizmor-cli-version) and fail-closed checks for CI drift.
  */
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOW_SECURITY = ".github/workflows/workflow-security.yml";
 const CI_WORKFLOW = ".github/workflows/ci.yml";
@@ -94,21 +95,15 @@ function versionFromZizmorStepBlock(block: string): string | null {
   return null;
 }
 
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
-
 function extractZizmorPin(workflowSecurityYaml: string): string {
   const pins: string[] = [];
   let match: RegExpExecArray | null;
   ZIZMOR_USES.lastIndex = 0;
   while ((match = ZIZMOR_USES.exec(workflowSecurityYaml)) !== null) {
-    pins.push(match[1]);
+    const sha = match[1];
+    if (sha !== undefined) {
+      pins.push(sha);
+    }
   }
   if (pins.length === 0) {
     console.error(
@@ -123,7 +118,13 @@ function extractZizmorPin(workflowSecurityYaml: string): string {
     );
     process.exit(1);
   }
-  return unique[0];
+  const pin = unique.at(0);
+  if (pin === undefined) {
+    console.error(`::error::No zizmor-action pin extracted from ${WORKFLOW_SECURITY}`);
+    process.exit(1);
+    throw new Error("missing zizmor pin");
+  }
+  return pin;
 }
 
 function parseYamlScalar(raw: string): string {
@@ -210,8 +211,8 @@ function assertCiCheckoutMatches(
 }
 
 function runAssertZizmorActionPin(): void {
-  const workflowSecurity = load(WORKFLOW_SECURITY);
-  const ciYaml = load(CI_WORKFLOW);
+  const workflowSecurity = readRequiredFile(WORKFLOW_SECURITY);
+  const ciYaml = readRequiredFile(CI_WORKFLOW);
   const pin = extractZizmorPin(workflowSecurity);
   const cliVersion = extractPinnedZizmorVersion(workflowSecurity);
   assertCiCheckoutMatches(ciYaml, pin);

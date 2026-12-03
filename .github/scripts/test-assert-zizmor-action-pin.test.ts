@@ -34,7 +34,7 @@ const REJECT_SAMPLES = [
   "1.2.3foo",
 ] as const;
 
-test("isValidZizmorVersion matches legacy semver pin accept list", () => {
+void test("isValidZizmorVersion matches legacy semver pin accept list", () => {
   for (const sample of ACCEPT_SAMPLES) {
     assert.equal(
       LEGACY_VERSION_PATTERN.test(sample),
@@ -49,7 +49,7 @@ test("isValidZizmorVersion matches legacy semver pin accept list", () => {
   }
 });
 
-test("isValidZizmorVersion rejects same inputs as legacy pattern", () => {
+void test("isValidZizmorVersion rejects same inputs as legacy pattern", () => {
   for (const sample of REJECT_SAMPLES) {
     assert.equal(
       LEGACY_VERSION_PATTERN.test(sample),
@@ -64,7 +64,7 @@ test("isValidZizmorVersion rejects same inputs as legacy pattern", () => {
   }
 });
 
-test("assert-zizmor-action-pin contract passes on repository workflows", () => {
+void test("assert-zizmor-action-pin contract passes on repository workflows", () => {
   const result = spawnSync(
     process.execPath,
     ["--experimental-strip-types", SCRIPT],

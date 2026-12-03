@@ -64,10 +64,10 @@ jobs:
           permission-contents: write
 `;
 
-test("assert-release-please-app-token-permissions passes when token steps request workflow write", () => {
+void test("assert-release-please-app-token-permissions passes when token steps request workflow write", () => {
   assert.equal(run(GOOD), 0);
 });
 
-test("assert-release-please-app-token-permissions fails when permissions or description are incomplete", () => {
+void test("assert-release-please-app-token-permissions fails when permissions or description are incomplete", () => {
   assert.notEqual(run(BAD), 0);
 });

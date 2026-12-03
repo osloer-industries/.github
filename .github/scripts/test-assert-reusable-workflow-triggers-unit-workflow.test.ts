@@ -8,7 +8,7 @@ const SCRIPT = fileURLToPath(
 );
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-test("assert-reusable-workflow-triggers-unit-workflow passes on repository", () => {
+void test("assert-reusable-workflow-triggers-unit-workflow passes on repository", () => {
   const result = spawnSync(
     process.execPath,
     ["--experimental-strip-types", SCRIPT],

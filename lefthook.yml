@@ -1,0 +1,5 @@
+pre-commit:
+  commands:
+    dot-github-precommit:
+      run: npm run precommit
+      root: .github

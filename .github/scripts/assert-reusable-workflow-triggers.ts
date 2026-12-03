@@ -3,8 +3,9 @@
  * branch on github.event_name == 'workflow_call' (that is the caller's event).
  * Job-level expressions need fallbacks for empty inputs on direct triggers.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOWS_DIR = ".github/workflows";
 
@@ -48,15 +49,6 @@ function parseJobScalarLine(line: string): { key: string; value: string } | null
     return null;
   }
   return { key, value: line.slice(colon + 1).trimEnd() };
-}
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
 }
 
 function hasWorkflowCallAndDirectTrigger(yaml: string): boolean {
@@ -142,13 +134,14 @@ function listWorkflowFiles(): string[] {
   } catch {
     console.error(`::error::Could not read ${WORKFLOWS_DIR}`);
     process.exit(1);
+    throw new Error(`Could not read ${WORKFLOWS_DIR}`);
   }
 }
 
 let failed = false;
 
 for (const workflowPath of listWorkflowFiles()) {
-  const yaml = load(workflowPath);
+  const yaml = readRequiredFile(workflowPath);
   if (!hasWorkflowCallAndDirectTrigger(yaml)) {
     continue;
   }

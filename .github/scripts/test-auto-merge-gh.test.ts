@@ -18,13 +18,13 @@ function assertArgvHasNoGlobalRepoFlag(argv: string[], label: string): void {
   );
 }
 
-test("expected gh api argv has no global -R", () => {
+void test("expected gh api argv has no global -R", () => {
   const apiArgv = ["api", `repos/${REPOSITORY}/pulls/1/files`, "--paginate"];
   assertArgvHasNoGlobalRepoFlag(apiArgv, "gh api");
   assert.equal(apiArgv[0], "api");
 });
 
-test("expected pr review and pr merge argv have no global -R", () => {
+void test("expected pr review and pr merge argv have no global -R", () => {
   assertArgvHasNoGlobalRepoFlag(
     ["pr", "review", "1", "--approve", "--body", "Auto-approved for low-risk merge."],
     "gh pr review",
@@ -32,7 +32,7 @@ test("expected pr review and pr merge argv have no global -R", () => {
   assertArgvHasNoGlobalRepoFlag(["pr", "merge", "1", "--auto", "--squash"], "gh pr merge");
 });
 
-test("gh() spawnSync uses argv unchanged (no withGhRepo global -R)", () => {
+void test("gh() spawnSync uses argv unchanged (no withGhRepo global -R)", () => {
   const source = readFileSync(new URL("./auto-merge.ts", import.meta.url), "utf8");
   assert.match(source, /spawnSync\(ghBinary\(\), args,/);
   assert.doesNotMatch(source, /\bwithGhRepo\b/);
@@ -44,14 +44,14 @@ test("gh() spawnSync uses argv unchanged (no withGhRepo global -R)", () => {
   assert.match(source, /\["pr", "merge", String\(cfg\.prNumber\), "--auto", `--\$\{cfg\.mergeMethod\}`\]/);
 });
 
-test("ghEnv sets GH_REPO and GH_TOKEN for non-checkout runners", () => {
+void test("ghEnv sets GH_REPO and GH_TOKEN for non-checkout runners", () => {
   const env = ghEnv("test-token", REPOSITORY);
   assert.equal(env.GH_TOKEN, "test-token");
   assert.equal(env.GH_REPO, REPOSITORY);
   assert.equal(env.GITHUB_REPOSITORY, REPOSITORY);
 });
 
-test("auto-merge.ts routes all gh CLI calls through gh() (single spawnSync)", () => {
+void test("auto-merge.ts routes all gh CLI calls through gh() (single spawnSync)", () => {
   const source = readFileSync(new URL("./auto-merge.ts", import.meta.url), "utf8");
   const spawnCalls = source.match(/^\s*const result = spawnSync\(/gm) ?? [];
   assert.equal(spawnCalls.length, 1, "only gh() may invoke spawnSync for the CLI");

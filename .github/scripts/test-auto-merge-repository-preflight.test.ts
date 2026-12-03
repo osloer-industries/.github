@@ -9,13 +9,13 @@ import {
   isCiPassedContext,
 } from "./auto-merge-repository-preflight.ts";
 
-test("isCiPassedContext accepts ci-passed variants", () => {
+void test("isCiPassedContext accepts ci-passed variants", () => {
   assert.equal(isCiPassedContext(CI_PASSED_CONTEXT), true);
   assert.equal(isCiPassedContext("CI / ci-passed"), true);
   assert.equal(isCiPassedContext("quality"), false);
 });
 
-test("contextsFromRulesetRules", () => {
+void test("contextsFromRulesetRules", () => {
   const contexts = contextsFromRulesetRules([
     {
       type: "required_status_checks",
@@ -27,7 +27,7 @@ test("contextsFromRulesetRules", () => {
   assert.deepEqual(contexts, ["ci-passed"]);
 });
 
-test("contextsFromBranchProtection legacy and modern", () => {
+void test("contextsFromBranchProtection legacy and modern", () => {
   const legacy = contextsFromBranchProtection({
     required_status_checks: { contexts: ["ci-passed"] },
   });
@@ -38,7 +38,7 @@ test("contextsFromBranchProtection legacy and modern", () => {
   assert.deepEqual(modern, ["CI / ci-passed"]);
 });
 
-test("evaluateCiPassedPreflight", () => {
+void test("evaluateCiPassedPreflight", () => {
   assert.deepEqual(evaluateCiPassedPreflight(["lint"]), {
     proceed: false,
     reason:

@@ -199,7 +199,14 @@ export function changelogPatchesContainBreaking(files: PullRequestFileLike[]): b
 export type ReleaseVersionGateResult =
   | { autoMerge: true; changes: ComponentVersionChange[] }
   | { autoMerge: false; majorHold: true; reason: string; changes: ComponentVersionChange[] }
-  | { autoMerge: false; majorHold: false; reason: string; parseError: boolean };
+  | { autoMerge: false; majorHold: false; reason: string; parseError: true }
+  | {
+      autoMerge: false;
+      majorHold: false;
+      reason: string;
+      parseError: false;
+      changes: ComponentVersionChange[];
+    };
 
 function parseErrorResult(reason: string): ReleaseVersionGateResult {
   return { autoMerge: false, majorHold: false, reason, parseError: true };
@@ -230,6 +237,24 @@ function allBumpsPatchOrMinor(changes: ComponentVersionChange[]): boolean {
     }
   }
   return true;
+}
+
+function pre10MinorRequiresHumanReview(
+  changes: ComponentVersionChange[],
+): ReleaseVersionGateResult | null {
+  for (const change of changes) {
+    const fromParts = parseSemVer(change.from);
+    if (fromParts !== null && fromParts.major === 0 && change.bump === "minor") {
+      return {
+        autoMerge: false,
+        majorHold: false,
+        reason: `pre-1.0 component ${JSON.stringify(change.component)} minor release (${change.from} → ${change.to}) requires a human reviewer`,
+        parseError: false,
+        changes,
+      };
+    }
+  }
+  return null;
 }
 
 export function evaluateReleaseVersionGate(
@@ -272,20 +297,9 @@ export function evaluateReleaseVersionGate(
     );
   }
 
-  for (const change of changes) {
-    const fromParts = parseSemVer(change.from);
-    if (
-      fromParts !== null &&
-      fromParts.major === 0 &&
-      change.bump === "minor"
-    ) {
-      return {
-        autoMerge: false,
-        majorHold: false,
-        reason: `pre-1.0 component ${JSON.stringify(change.component)} minor release (${change.from} → ${change.to}) requires a human reviewer`,
-        changes,
-      };
-    }
+  const pre10 = pre10MinorRequiresHumanReview(changes);
+  if (pre10 !== null) {
+    return pre10;
   }
 
   return { autoMerge: true, changes };

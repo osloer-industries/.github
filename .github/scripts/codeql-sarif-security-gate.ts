@@ -4,6 +4,14 @@
 import { appendFileSync, globSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  isRecord,
+  jsonString,
+  parseJsonRecord,
+  recordArray,
+  recordField,
+  type JsonObject,
+} from "./json-guards.ts";
 
 const LEVEL_RANK: Readonly<Record<string, number>> = {
   none: 0,
@@ -12,20 +20,27 @@ const LEVEL_RANK: Readonly<Record<string, number>> = {
   error: 3,
 };
 
-type JsonObject = Record<string, unknown>;
+function recordAtIndex(array: unknown[], index: number): JsonObject {
+  if (index < 0 || index >= array.length) {
+    return {};
+  }
+  const entry = array[index];
+  return isRecord(entry) ? entry : {};
+}
 
-function jsonString(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
+function optionalRecord(value: unknown): JsonObject {
+  return isRecord(value) ? value : {};
+}
+
+function firstRecordInArray(value: unknown): JsonObject {
+  if (!Array.isArray(value) || value.length === 0) {
+    return {};
   }
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  return "";
+  return optionalRecord(value[0]);
 }
 
 function isSecurityRule(rule: JsonObject): boolean {
-  const props = (rule.properties ?? {}) as JsonObject;
+  const props = recordField(rule, "properties");
   const tags = props.tags;
   if (Array.isArray(tags)) {
     for (const tag of tags) {
@@ -38,11 +53,9 @@ function isSecurityRule(rule: JsonObject): boolean {
 }
 
 function toolComponents(run: JsonObject): JsonObject[] {
-  const tool = (run.tool ?? {}) as JsonObject;
-  const driver = (tool.driver ?? {}) as JsonObject;
-  const extensions = Array.isArray(tool.extensions)
-    ? (tool.extensions as JsonObject[])
-    : [];
+  const tool = recordField(run, "tool");
+  const driver = recordField(tool, "driver");
+  const extensions = recordArray(tool.extensions);
   return [driver, ...extensions];
 }
 
@@ -53,8 +66,11 @@ function findRuleById(run: JsonObject, ruleId: string): JsonObject | null {
       continue;
     }
     for (const rule of rules) {
-      if (jsonString((rule as JsonObject).id) === ruleId) {
-        return rule as JsonObject;
+      if (!isRecord(rule)) {
+        continue;
+      }
+      if (jsonString(rule.id) === ruleId) {
+        return rule;
       }
     }
   }
@@ -68,7 +84,7 @@ function ruleFromIndex(components: JsonObject[], index: number): JsonObject {
       continue;
     }
     if (index >= 0 && index < rules.length) {
-      return rules[index] as JsonObject;
+      return recordAtIndex(rules, index);
     }
   }
   return {};
@@ -79,13 +95,11 @@ function componentsForRuleRef(
   tcRef: JsonObject,
 ): JsonObject[] {
   const components = toolComponents(run);
-  const tool = (run.tool ?? {}) as JsonObject;
-  const extensions = Array.isArray(tool.extensions)
-    ? (tool.extensions as JsonObject[])
-    : [];
+  const tool = recordField(run, "tool");
+  const extensions = recordArray(tool.extensions);
   const tcIndexRaw = tcRef.index;
   if (tcIndexRaw === undefined || tcIndexRaw === null) {
-    return components.length > 0 ? [components[0] as JsonObject] : [];
+    return components.length > 0 ? [optionalRecord(components[0])] : [];
   }
   const tcIndex = Number(tcIndexRaw);
   if (!Number.isInteger(tcIndex)) {
@@ -93,10 +107,16 @@ function componentsForRuleRef(
   }
   const candidates: JsonObject[] = [];
   if (tcIndex < extensions.length) {
-    candidates.push(extensions[tcIndex] as JsonObject);
+    const extension = extensions[tcIndex];
+    if (extension !== undefined) {
+      candidates.push(extension);
+    }
   }
   if (tcIndex < components.length) {
-    candidates.push(components[tcIndex] as JsonObject);
+    const component = components[tcIndex];
+    if (component !== undefined) {
+      candidates.push(component);
+    }
   }
   return candidates;
 }
@@ -110,7 +130,7 @@ function findRuleByIndex(run: JsonObject, ruleRef: JsonObject): JsonObject {
   if (!Number.isInteger(index)) {
     return {};
   }
-  const tcRef = (ruleRef.toolComponent ?? {}) as JsonObject;
+  const tcRef = recordField(ruleRef, "toolComponent");
   const candidates = componentsForRuleRef(run, tcRef);
   const seen = new Set<JsonObject>();
   for (const component of candidates) {
@@ -127,7 +147,7 @@ function findRuleByIndex(run: JsonObject, ruleRef: JsonObject): JsonObject {
 }
 
 function resolveRule(run: JsonObject, result: JsonObject): JsonObject {
-  const ruleRef = (result.rule ?? {}) as JsonObject;
+  const ruleRef = recordField(result, "rule");
   const ruleIdRaw = result.ruleId ?? ruleRef.id;
   const ruleId = jsonString(ruleIdRaw);
   if (ruleId) {
@@ -144,7 +164,7 @@ function resultLevel(result: JsonObject, rule: JsonObject): string {
   if (level !== undefined && level !== null) {
     return jsonString(level).toLowerCase();
   }
-  const defaultCfg = (rule.defaultConfiguration ?? {}) as JsonObject;
+  const defaultCfg = recordField(rule, "defaultConfiguration");
   const defaultLevel = defaultCfg.level;
   if (defaultLevel !== undefined && defaultLevel !== null) {
     return jsonString(defaultLevel).toLowerCase();
@@ -169,14 +189,11 @@ interface Finding {
 }
 
 function locationFromResult(result: JsonObject): { file: string; line: string; message: string } {
-  const locations = result.locations;
-  const location = (
-    Array.isArray(locations) && locations.length > 0 ? locations[0] : {}
-  ) as JsonObject;
-  const physical = (location.physicalLocation ?? {}) as JsonObject;
-  const artifact = (physical.artifactLocation ?? {}) as JsonObject;
-  const region = (physical.region ?? {}) as JsonObject;
-  const messageObj = (result.message ?? {}) as JsonObject;
+  const location = firstRecordInArray(result.locations);
+  const physical = recordField(location, "physicalLocation");
+  const artifact = recordField(physical, "artifactLocation");
+  const region = recordField(physical, "region");
+  const messageObj = recordField(result, "message");
   const message =
     messageObj.text !== undefined && messageObj.text !== null
       ? jsonString(messageObj.text)
@@ -200,7 +217,7 @@ function findingFromResult(
     return null;
   }
   const level = resultLevel(result, rule);
-  const rank = LEVEL_RANK[level] ?? LEVEL_RANK.warning;
+  const rank = LEVEL_RANK[level] ?? LEVEL_RANK.warning ?? 0;
   if (rank < minRank) {
     return null;
   }
@@ -217,7 +234,7 @@ function findingFromResult(
 function parseSarifDocument(path: string): { document: JsonObject | null; error: string | null } {
   try {
     const raw = readFileSync(path, { encoding: "utf-8" });
-    return { document: JSON.parse(raw) as JsonObject, error: null };
+    return { document: parseJsonRecord(raw), error: null };
   } catch (error_: unknown) {
     const detail = error_ instanceof Error ? error_.message : jsonString(error_);
     return { document: null, error: `Failed to parse SARIF ${path}: ${detail}` };
@@ -231,7 +248,10 @@ function findingsInRun(run: JsonObject, minRank: number): Finding[] {
   }
   const findings: Finding[] = [];
   for (const resultEntry of results) {
-    const finding = findingFromResult(run, resultEntry as JsonObject, minRank);
+    if (!isRecord(resultEntry)) {
+      continue;
+    }
+    const finding = findingFromResult(run, resultEntry, minRank);
     if (finding !== null) {
       findings.push(finding);
     }
@@ -245,7 +265,7 @@ function collectFindings(
 ): { findings: Finding[]; errors: string[] } {
   const findings: Finding[] = [];
   const errors: string[] = [];
-  const paths = globSync("**/*.sarif", { cwd: sarifDir, recursive: true })
+  const paths = globSync("**/*.sarif", { cwd: sarifDir })
     .map((relative) => join(sarifDir, relative))
     .toSorted();
   if (paths.length === 0) {
@@ -267,7 +287,10 @@ function collectFindings(
       continue;
     }
     for (const runEntry of runs) {
-      findings.push(...findingsInRun(runEntry as JsonObject, minRank));
+      if (!isRecord(runEntry)) {
+        continue;
+      }
+      findings.push(...findingsInRun(runEntry, minRank));
     }
   }
   return { findings, errors };

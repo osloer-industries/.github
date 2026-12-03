@@ -2,7 +2,7 @@
  * Reusable workflows that sparse-checkout org scripts must resolve the pin via
  * job.workflow_sha (reusable workflow file commit), not github.workflow_sha.
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOWS = [
   ".github/workflows/sonarcloud-zero-issues.yml",
@@ -13,17 +13,8 @@ const WORKFLOWS = [
   ".github/workflows/codeql-javascript-typescript.yml",
 ] as const;
 
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
-
 for (const workflowPath of WORKFLOWS) {
-  const yaml = load(workflowPath);
+  const yaml = readRequiredFile(workflowPath);
   const violations: string[] = [];
 
   if (yaml.includes("reusables-ref")) {
