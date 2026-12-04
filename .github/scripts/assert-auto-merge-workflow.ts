@@ -127,13 +127,45 @@ if (!reusable.includes("types: [opened, synchronize, reopened, ready_for_review]
   );
 }
 
+if (!reusable.includes("pull_request_review:") || !reusable.includes("types: [submitted]")) {
+  fail(REUSABLE, "must listen for pull_request_review submitted to re-run when reviews land");
+}
+
+if (reusable.includes("workflow_run:")) {
+  fail(REUSABLE, "must not use workflow_run trigger (zizmor dangerous-triggers); use repository_dispatch or workflow_call after ci-passed");
+}
+
 if (
-  !reusable.includes("github.event.pull_request.user.login == 'dependabot[bot]'")
+  !reusable.includes("repository_dispatch:") ||
+  !reusable.includes("types: [auto-merge-ci-passed]")
 ) {
   fail(
     REUSABLE,
-    "Dependabot steps must gate on github.event.pull_request.user.login (not github.actor alone)",
+    "must listen for repository_dispatch auto-merge-ci-passed to re-run when CI finishes",
   );
+}
+
+if (!reusable.includes("github.event.pull_request.head.repo.full_name == github.repository")) {
+  fail(REUSABLE, "must refuse fork pull_request / pull_request_review events (Sonar S7631)");
+}
+
+if (!reusable.includes("gh-api-paginate.ts")) {
+  fail(REUSABLE, "must sparse-checkout gh-api-paginate.ts");
+}
+
+if (!reusable.includes("auto-merge-event-context.ts")) {
+  fail(REUSABLE, "must sparse-checkout auto-merge-event-context.ts");
+}
+
+if (!reusable.includes("steps.pr-context.outputs.author_login == 'dependabot[bot]'")) {
+  fail(
+    REUSABLE,
+    "Dependabot steps must gate on resolved pull request author login (not github.actor alone)",
+  );
+}
+
+if (!reusable.includes("inputs.allow-human-prs")) {
+  fail(REUSABLE, "must expose allow-human-prs workflow_call input");
 }
 
 if (!reusable.includes("dependabot-auto-merge-preflight.ts")) {
@@ -195,6 +227,20 @@ if (!reusable.includes("Sync auto-merge state")) {
   fail(REUSABLE, "final step must sync auto-merge (enable or disable)");
 }
 
+const syncStep = /- name: Sync auto-merge state[\s\S]*?run: node/m.exec(reusable);
+if (syncStep === null) {
+  fail(REUSABLE, "missing Sync auto-merge state step");
+} else if (syncStep[0].includes("auto-merge-eligibility.outputs.eligible")) {
+  fail(
+    REUSABLE,
+    "Sync auto-merge state must run when ineligible so prior auto-merge can be disabled",
+  );
+}
+
+if (!reusable.includes("GITHUB_CHECKS_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}")) {
+  fail(REUSABLE, "sync must pass GITHUB_TOKEN for checks:read API calls");
+}
+
 if (reusable.includes("persist-credentials: true")) {
   fail(REUSABLE, "checkout must not set persist-credentials: true");
 }
@@ -211,7 +257,10 @@ if (!reusable.includes("permission-issues: write")) {
   fail(REUSABLE, "create-github-app-token must request permission-issues: write (release:major-hold label)");
 }
 
-if (!reusable.includes("PR_BODY: ${{ github.event.pull_request.body }}")) {
+if (
+  !reusable.includes("PR_BODY: ${{ steps.pr-context.outputs.pr_body }}") &&
+  !reusable.includes("PR_BODY: ${{ github.event.pull_request.body }}")
+) {
   fail(REUSABLE, "must pass PR body for Release Please breaking-change detection");
 }
 

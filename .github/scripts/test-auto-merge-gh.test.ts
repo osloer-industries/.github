@@ -57,3 +57,8 @@ test("auto-merge.ts routes all gh CLI calls through gh() (single spawnSync)", ()
   assert.equal(spawnCalls.length, 1, "only gh() may invoke spawnSync for the CLI");
   assert.match(source, /GH_REPO: repository/);
 });
+
+test("check-runs listing uses gh api --paginate --slurp", () => {
+  const source = readFileSync(new URL("./auto-merge.ts", import.meta.url), "utf8");
+  assert.match(source, /check-runs[\s\S]*--paginate[\s\S]*--slurp/);
+});
