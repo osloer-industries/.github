@@ -1,32 +1,46 @@
 #!/usr/bin/env node
 /**
- * Approve and enable auto-merge for low-risk pull requests (Dependabot patch/minor
- * and Release Please release PRs). Ineligible PRs exit 0 with a log line (fail closed).
+ * Approve and enable auto-merge for low-risk pull requests (Dependabot patch/minor,
+ * Release Please release PRs, and trusted-human PRs after org review + ci-passed).
+ * Ineligible PRs exit 0 with a log line (fail closed).
  */
 
 import { appendFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
+  QUALIFYING_APPROVER_LOGINS,
   RELEASE_BOT_LOGIN,
   dependabotUpdateEligible,
   isDependabotAuthor,
   isReleaseBotAuthor,
+  isTrustedHumanAuthor,
   releaseHeadRefEligible,
   releasePrFilesEligible,
   type PullRequestFileLike,
 } from "./auto-merge-eligibility.ts";
 import {
+  CI_PASSED_CONTEXT,
+  isCiPassedContext,
+} from "./auto-merge-repository-preflight.ts";
+import {
   RELEASE_MAJOR_HOLD_LABEL,
   evaluateReleaseVersionGate,
 } from "./release-please-version-gate.ts";
+import {
+  flattenCheckRunsFromSlurpPages,
+  parseGhApiCheckRunSlurpPages,
+  type GhApiCheckRunLike,
+} from "./gh-api-paginate.ts";
 import { isRecord, parseJsonRecord } from "./json-guards.ts";
 
 export interface AutoMergeEnv {
   allowDependabot: boolean;
   allowReleasePrs: boolean;
+  allowHumanPrs: boolean;
   authorLogin: string;
   headRef: string;
+  headSha: string;
   mergeMethod: string;
   prNumber: number;
   repository: string;
@@ -34,6 +48,8 @@ export interface AutoMergeEnv {
   dependabotDependencyGroup: string;
   prBody: string;
   token: string;
+  /** GITHUB_TOKEN (or equivalent) for read-only checks:read API calls. */
+  checksReadToken: string;
 }
 
 const MERGE_METHODS = new Set(["squash", "merge", "rebase"]);
@@ -75,7 +91,7 @@ function parseBool(value: string | undefined, name: string): boolean {
 
 function parseEnvCore(
   env: NodeJS.ProcessEnv,
-): Omit<AutoMergeEnv, "token"> {
+): Omit<AutoMergeEnv, "token" | "checksReadToken"> {
   const prNumber = Number(env.PULL_REQUEST_NUMBER ?? "");
   if (!Number.isInteger(prNumber) || prNumber <= 0) {
     console.error("::error::PULL_REQUEST_NUMBER must be a positive integer.");
@@ -96,11 +112,15 @@ function parseEnvCore(
     process.exit(1);
   }
 
+  const headSha = (env.PR_HEAD_SHA ?? "").trim();
+
   return {
     allowDependabot: parseBool(env.ALLOW_DEPENDABOT, "ALLOW_DEPENDABOT"),
     allowReleasePrs: parseBool(env.ALLOW_RELEASE_PRS, "ALLOW_RELEASE_PRS"),
+    allowHumanPrs: parseBool(env.ALLOW_HUMAN_PRS, "ALLOW_HUMAN_PRS"),
     authorLogin: (env.PR_AUTHOR_LOGIN ?? "").trim(),
     headRef: (env.PR_HEAD_REF ?? "").trim(),
+    headSha,
     mergeMethod,
     prNumber,
     repository,
@@ -116,15 +136,27 @@ export function parseEnv(env: NodeJS.ProcessEnv): AutoMergeEnv {
     console.error("::error::GITHUB_APP_TOKEN is required.");
     process.exit(1);
   }
-  return { ...parseEnvCore(env), token };
+  const checksReadToken = (env.GITHUB_CHECKS_READ_TOKEN ?? env.GITHUB_TOKEN ?? "").trim();
+  if (checksReadToken.length === 0) {
+    console.error("::error::GITHUB_CHECKS_READ_TOKEN or GITHUB_TOKEN is required.");
+    process.exit(1);
+  }
+  return { ...parseEnvCore(env), token, checksReadToken };
 }
 
 export function emitAutoMergeEligibility(env: NodeJS.ProcessEnv): void {
-  const decision = evaluateEligibility({ ...parseEnvCore(env), token: "unused" });
+  const decision = evaluateEligibility({
+    ...parseEnvCore(env),
+    token: "unused",
+    checksReadToken: "unused",
+  });
   const outputPath = (env.GITHUB_OUTPUT ?? "").trim();
   const eligible = decision.eligible ? "true" : "false";
   if (outputPath.length > 0) {
     appendFileSync(outputPath, `eligible=${eligible}\n`, "utf8");
+    if (decision.eligible) {
+      appendFileSync(outputPath, `kind=${decision.kind}\n`, "utf8");
+    }
   }
   if (!decision.eligible) {
     console.log(`Skipping auto-merge: ${decision.reason}`);
@@ -132,7 +164,7 @@ export function emitAutoMergeEligibility(env: NodeJS.ProcessEnv): void {
 }
 
 export type EligibilityReason =
-  | { eligible: true; kind: "dependabot" | "release" }
+  | { eligible: true; kind: "dependabot" | "release" | "human" }
   | { eligible: false; reason: string };
 
 export function evaluateEligibility(cfg: AutoMergeEnv): EligibilityReason {
@@ -154,6 +186,10 @@ export function evaluateEligibility(cfg: AutoMergeEnv): EligibilityReason {
       };
     }
     return { eligible: true, kind: "release" };
+  }
+
+  if (cfg.allowHumanPrs && isTrustedHumanAuthor(cfg.authorLogin)) {
+    return { eligible: true, kind: "human" };
   }
 
   return {
@@ -230,28 +266,45 @@ export function fetchPullRequestFiles(cfg: AutoMergeEnv): PullRequestFileLike[] 
   }
 }
 
-function reviewApprovedByBot(entry: unknown, botLogin: string): boolean {
-  if (!isRecord(entry)) {
-    return false;
-  }
-  if (entry.state !== "APPROVED") {
-    return false;
-  }
-  const user = entry.user;
-  if (!isRecord(user)) {
-    return false;
-  }
-  const login = user.login;
-  if (typeof login !== "string") {
-    return false;
-  }
-  return login.toLowerCase() === botLogin.toLowerCase();
+interface PullRequestReviewLike {
+  state?: string;
+  user?: { login?: string };
 }
 
-export function reviewerAlreadyApproved(
-  cfg: AutoMergeEnv,
-  botLogin: string = RELEASE_BOT_LOGIN,
-): boolean {
+function isPullRequestReviewLike(value: unknown): value is PullRequestReviewLike {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.state !== undefined && typeof value.state !== "string") {
+    return false;
+  }
+  const user = value.user;
+  if (user !== undefined) {
+    if (!isRecord(user)) {
+      return false;
+    }
+    if (user.login !== undefined && typeof user.login !== "string") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function parsePullRequestReviews(stdout: string): PullRequestReviewLike[] {
+  const parsed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(parsed)) {
+    throw new TypeError("expected array");
+  }
+  const reviews: PullRequestReviewLike[] = [];
+  for (const entry of parsed) {
+    if (isPullRequestReviewLike(entry)) {
+      reviews.push(entry);
+    }
+  }
+  return reviews;
+}
+
+export function listPullRequestReviews(cfg: AutoMergeEnv): PullRequestReviewLike[] {
   const result = gh(
     ["api", `repos/${cfg.repository}/pulls/${cfg.prNumber}/reviews`, "--paginate"],
     cfg.token,
@@ -263,16 +316,96 @@ export function reviewerAlreadyApproved(
     throw new Error("Failed to list pull request reviews");
   }
   try {
-    const parsed: unknown = JSON.parse(result.stdout);
-    if (!Array.isArray(parsed)) {
-      throw new TypeError("expected array");
-    }
-    return parsed.some((entry) => reviewApprovedByBot(entry, botLogin));
+    return parsePullRequestReviews(result.stdout);
   } catch {
     console.error("::error::Failed to parse pull request reviews JSON from gh api.");
     process.exit(1);
     throw new Error("Failed to parse pull request reviews JSON");
   }
+}
+
+export function latestReviewStateByLogin(
+  reviews: PullRequestReviewLike[],
+): Map<string, string> {
+  const latest = new Map<string, string>();
+  for (const review of reviews) {
+    const login = (review.user?.login ?? "").trim().toLowerCase();
+    if (login.length === 0) {
+      continue;
+    }
+    const state = (review.state ?? "").trim();
+    if (state.length > 0) {
+      latest.set(login, state);
+    }
+  }
+  return latest;
+}
+
+export function hasQualifyingApproval(reviews: PullRequestReviewLike[]): boolean {
+  const latest = latestReviewStateByLogin(reviews);
+  for (const login of QUALIFYING_APPROVER_LOGINS) {
+    if (latest.get(login.toLowerCase()) === "APPROVED") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function reviewerAlreadyApproved(
+  cfg: AutoMergeEnv,
+  botLogin: string = RELEASE_BOT_LOGIN,
+): boolean {
+  const reviews = listPullRequestReviews(cfg);
+  return reviews.some(
+    (review) =>
+      review.state === "APPROVED" &&
+      (review.user?.login ?? "").toLowerCase() === botLogin.toLowerCase(),
+  );
+}
+
+export function ciPassedSuccessfulOnHead(checkRuns: GhApiCheckRunLike[]): boolean {
+  for (const run of checkRuns) {
+    const name = (run.name ?? "").trim();
+    if (!isCiPassedContext(name)) {
+      continue;
+    }
+    const status = (run.status ?? "").trim().toLowerCase();
+    const conclusion = (run.conclusion ?? "").trim().toLowerCase();
+    if (status === "completed" && conclusion === "success") {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function fetchCiPassedStateOnHead(cfg: AutoMergeEnv): boolean {
+  if (cfg.headSha.trim().length === 0) {
+    console.error("::error::PR_HEAD_SHA is required to verify ci-passed on the pull request head.");
+    process.exit(1);
+  }
+  const result = gh(
+    [
+      "api",
+      `repos/${cfg.repository}/commits/${cfg.headSha}/check-runs`,
+      "--paginate",
+      "--slurp",
+    ],
+    cfg.checksReadToken,
+    cfg.repository,
+  );
+  if (!result.ok) {
+    console.error(`::error::Failed to list check runs for head commit: ${result.stderr.trim()}`);
+    process.exit(1);
+  }
+  let pages: ReturnType<typeof parseGhApiCheckRunSlurpPages>;
+  try {
+    pages = parseGhApiCheckRunSlurpPages(result.stdout);
+  } catch {
+    console.error("::error::Failed to parse check runs JSON from gh api.");
+    process.exit(1);
+  }
+  const runs = flattenCheckRunsFromSlurpPages(pages);
+  return ciPassedSuccessfulOnHead(runs);
 }
 
 function approvePullRequest(cfg: AutoMergeEnv): void {
@@ -398,6 +531,55 @@ function disableAutoMerge(cfg: AutoMergeEnv): void {
   console.log(`Disabled auto-merge for pull request #${cfg.prNumber}.`);
 }
 
+function releaseMergeBlocked(cfg: AutoMergeEnv): boolean {
+  const files = fetchPullRequestFiles(cfg);
+  if (!releasePrFilesEligible(files)) {
+    console.log("Skipping auto-merge: release PR changed files are outside the allowlist or version-only contract.");
+    disableAutoMerge(cfg);
+    return true;
+  }
+  const versionGate = evaluateReleaseVersionGate(files, cfg.prBody);
+  if (versionGate.autoMerge) {
+    return false;
+  }
+  const logReason = `Skipping auto-merge: ${versionGate.reason}.`;
+  console.log(logReason);
+  if ("majorHold" in versionGate && versionGate.majorHold) {
+    ensureMajorHoldLabel(cfg, versionGate.reason);
+  }
+  disableAutoMerge(cfg);
+  return true;
+}
+
+function qualifyingApproversLabel(): string {
+  return [...QUALIFYING_APPROVER_LOGINS].map((login) => JSON.stringify(login)).join(" or ");
+}
+
+function syncHumanAutoMerge(cfg: AutoMergeEnv): void {
+  const reviews = listPullRequestReviews(cfg);
+  if (!hasQualifyingApproval(reviews)) {
+    console.log(`Skipping auto-merge: no qualifying approval from ${qualifyingApproversLabel()}.`);
+    disableAutoMerge(cfg);
+    return;
+  }
+  if (!fetchCiPassedStateOnHead(cfg)) {
+    console.log(
+      `Skipping auto-merge: required ${JSON.stringify(CI_PASSED_CONTEXT)} check is not successful on the pull request head.`,
+    );
+    return;
+  }
+  enableAutoMerge(cfg);
+}
+
+function syncLowRiskBotAutoMerge(cfg: AutoMergeEnv): void {
+  if (!reviewerAlreadyApproved(cfg)) {
+    approvePullRequest(cfg);
+  } else {
+    console.log("Pull request already approved by the release app; skipping review.");
+  }
+  enableAutoMerge(cfg);
+}
+
 export function runAutoMerge(cfg: AutoMergeEnv): void {
   const decision = evaluateEligibility(cfg);
   if (!decision.eligible) {
@@ -406,32 +588,16 @@ export function runAutoMerge(cfg: AutoMergeEnv): void {
     return;
   }
 
-  if (decision.kind === "release") {
-    const files = fetchPullRequestFiles(cfg);
-    if (!releasePrFilesEligible(files)) {
-      console.log("Skipping auto-merge: release PR changed files are outside the allowlist or version-only contract.");
-      disableAutoMerge(cfg);
-      return;
-    }
-    const versionGate = evaluateReleaseVersionGate(files, cfg.prBody);
-    if (!versionGate.autoMerge) {
-      const logReason = `Skipping auto-merge: ${versionGate.reason}.`;
-      console.log(logReason);
-      if ("majorHold" in versionGate && versionGate.majorHold) {
-        ensureMajorHoldLabel(cfg, versionGate.reason);
-      }
-      disableAutoMerge(cfg);
-      return;
-    }
+  if (decision.kind === "release" && releaseMergeBlocked(cfg)) {
+    return;
   }
 
-  if (!reviewerAlreadyApproved(cfg)) {
-    approvePullRequest(cfg);
-  } else {
-    console.log("Pull request already approved by the release app; skipping review.");
+  if (decision.kind === "human") {
+    syncHumanAutoMerge(cfg);
+    return;
   }
 
-  enableAutoMerge(cfg);
+  syncLowRiskBotAutoMerge(cfg);
 }
 
 function main(): void {
