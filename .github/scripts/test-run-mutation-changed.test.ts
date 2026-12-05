@@ -53,14 +53,14 @@ function prepareMutationCliRepo(prefix: string): MutationCliRepo {
   return { tempDir, moduleUrl: `file://${modulePath}`, base };
 }
 
-test("isMutableSrcFile accepts production src and rejects tests", () => {
+void test("isMutableSrcFile accepts production src and rejects tests", () => {
   assert.equal(isMutableSrcFile("src/index.ts"), true);
   assert.equal(isMutableSrcFile("src/lib/foo.ts"), true);
   assert.equal(isMutableSrcFile("src/index.test.ts"), false);
   assert.equal(isMutableSrcFile("scripts/setup-lib.mjs"), false);
 });
 
-test("findMutableSrcChanges keeps only mutable src files", () => {
+void test("findMutableSrcChanges keeps only mutable src files", () => {
   assert.deepEqual(
     findMutableSrcChanges([
       "src/index.ts",
@@ -71,7 +71,7 @@ test("findMutableSrcChanges keeps only mutable src files", () => {
   );
 });
 
-test("resolveCallerRepoRoot uses MUTATION_REPO_ROOT when set", () => {
+void test("resolveCallerRepoRoot uses MUTATION_REPO_ROOT when set", () => {
   const moduleUrl = fileURLToPath(new URL("./run-mutation-changed.ts", import.meta.url));
   const prev = process.env.MUTATION_REPO_ROOT;
   process.env.MUTATION_REPO_ROOT = "/tmp/caller";
@@ -86,7 +86,7 @@ test("resolveCallerRepoRoot uses MUTATION_REPO_ROOT when set", () => {
   }
 });
 
-test("listChangedPaths returns paths between refs", () => {
+void test("listChangedPaths returns paths between refs", () => {
   const tempDir = mkdtempSync(join(tmpdir(), "mutation-diff-"));
   try {
     initGitRepo(tempDir);
@@ -102,17 +102,17 @@ test("listChangedPaths returns paths between refs", () => {
   }
 });
 
-test("runMutationChangedCli skips when no mutable src changes", () => {
+void test("runMutationChangedCli skips when no mutable src changes", () => {
   const { tempDir, moduleUrl, base } = prepareMutationCliRepo("mutation-skip-");
   try {
     writeFileSync(join(tempDir, "AGENTS.md"), "# agents\n", "utf8");
     const head = gitCommit(tempDir, "docs", ["AGENTS.md"]);
     let output = "";
     const originalWrite = process.stdout.write.bind(process.stdout);
-    process.stdout.write = ((chunk) => {
-      output += String(chunk);
+    process.stdout.write = (chunk: string | Uint8Array, ..._rest: unknown[]) => {
+      output += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk);
       return true;
-    }) as typeof process.stdout.write;
+    };
     try {
       runMutationChangedCli(moduleUrl, [base, head]);
     } finally {
@@ -124,7 +124,7 @@ test("runMutationChangedCli skips when no mutable src changes", () => {
   }
 });
 
-test("runMutationChangedCli invokes Stryker for mutable src paths", () => {
+void test("runMutationChangedCli invokes Stryker for mutable src paths", () => {
   const { tempDir, moduleUrl, base } = prepareMutationCliRepo("mutation-run-");
   try {
     mkdirSync(join(tempDir, "src"), { recursive: true });

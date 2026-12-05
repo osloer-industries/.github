@@ -7,7 +7,7 @@ import {
   semverLevelsInMessage,
 } from "./dependabot-auto-merge-preflight.ts";
 
-test("dependabotCommitsTrustworthy rejects mixed authors", () => {
+void test("dependabotCommitsTrustworthy rejects mixed authors", () => {
   const mixed = dependabotCommitsTrustworthy([
     { author: { login: "dependabot[bot]" } },
     { author: { login: "tn819" } },
@@ -19,7 +19,7 @@ test("dependabotCommitsTrustworthy rejects mixed authors", () => {
   assert.match(mixed.reason, /tn819/);
 });
 
-test("dependabotCommitsTrustworthy accepts dependabot-only commits", () => {
+void test("dependabotCommitsTrustworthy accepts dependabot-only commits", () => {
   assert.deepEqual(
     dependabotCommitsTrustworthy([
       {
@@ -32,7 +32,7 @@ test("dependabotCommitsTrustworthy accepts dependabot-only commits", () => {
   );
 });
 
-test("dependabotCommitsTrustworthy rejects human recommitted dependabot commits", () => {
+void test("dependabotCommitsTrustworthy rejects human recommitted dependabot commits", () => {
   const tampered = dependabotCommitsTrustworthy([
     {
       author: { login: "dependabot[bot]" },
@@ -48,7 +48,7 @@ test("dependabotCommitsTrustworthy rejects human recommitted dependabot commits"
   assert.match(tampered.reason, /recommitted/i);
 });
 
-test("dependabotCommitsTrustworthy rejects unsigned dependabot commits", () => {
+void test("dependabotCommitsTrustworthy rejects unsigned dependabot commits", () => {
   const unsigned = dependabotCommitsTrustworthy([
     {
       author: { login: "dependabot[bot]" },
@@ -64,7 +64,7 @@ test("dependabotCommitsTrustworthy rejects unsigned dependabot commits", () => {
   assert.match(unsigned.reason, /unsigned/);
 });
 
-test("parseDependabotCommitMetadata reads update type and group", () => {
+void test("parseDependabotCommitMetadata reads update type and group", () => {
   const message = `Bump lodash
 
 version-update:semver-minor
@@ -75,7 +75,7 @@ dependency-group: dev-dependencies`;
   });
 });
 
-test("semverLevelsInMessage detects grouped majors", () => {
+void test("semverLevelsInMessage detects grouped majors", () => {
   const message = `Bump deps
 
 version-update:semver-patch
@@ -84,7 +84,7 @@ dependency-group: dev-dependencies`;
   assert.ok(semverLevelsInMessage(message).has("major"));
 });
 
-test("assessDependabotPullRequest flags major in grouped commits", () => {
+void test("assessDependabotPullRequest flags major in grouped commits", () => {
   const result = assessDependabotPullRequest([
     {
       author: { login: "dependabot[bot]" },
@@ -101,7 +101,7 @@ dependency-group: dev-dependencies`,
   assert.equal(result.updateType, "version-update:semver-major");
 });
 
-test("assessDependabotPullRequest skips untrusted commits", () => {
+void test("assessDependabotPullRequest skips untrusted commits", () => {
   const result = assessDependabotPullRequest([
     {
       author: { login: "dependabot[bot]" },

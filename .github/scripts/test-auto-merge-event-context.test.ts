@@ -7,7 +7,7 @@ import {
   type PullRequestEventFields,
 } from "./auto-merge-event-context.ts";
 
-test("fieldsFromPullRequest rejects thin pull request stub without author", () => {
+void test("fieldsFromPullRequest rejects thin pull request stub without author", () => {
   const fields = fieldsFromPullRequest({
     number: 9,
     head: { ref: "feature/x", sha: "abc" },
@@ -15,7 +15,7 @@ test("fieldsFromPullRequest rejects thin pull request stub without author", () =
   assert.equal(fields, null);
 });
 
-test("resolvePullRequestFields fetches when repository_dispatch has PR number only", () => {
+void test("resolvePullRequestFields fetches when repository_dispatch has PR number only", () => {
   const fetched: PullRequestEventFields = {
     number: 9,
     authorLogin: "tn819",
@@ -36,21 +36,21 @@ test("resolvePullRequestFields fetches when repository_dispatch has PR number on
   assert.deepEqual(fields, fetched);
 });
 
-test("pullRequestNumbersFromPayload rejects invalid repository_dispatch payload", () => {
+void test("pullRequestNumbersFromPayload rejects invalid repository_dispatch payload", () => {
   const numbers = pullRequestNumbersFromPayload("repository_dispatch", {
     client_payload: { pull_request_number: "not-a-number" },
   });
   assert.deepEqual(numbers, []);
 });
 
-test("pullRequestNumbersFromPayload from pull_request", () => {
+void test("pullRequestNumbersFromPayload from pull_request", () => {
   const numbers = pullRequestNumbersFromPayload("pull_request", {
     pull_request: { number: 12 },
   });
   assert.deepEqual(numbers, [12]);
 });
 
-test("resolvePullRequestFields from pull_request without API", () => {
+void test("resolvePullRequestFields from pull_request without API", () => {
   const fields = resolvePullRequestFields(
     "pull_request",
     {

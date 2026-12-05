@@ -29,8 +29,10 @@ import {
 } from "./release-please-version-gate.ts";
 import {
   flattenCheckRunsFromSlurpPages,
-  parseGhApiSlurpStdout,
+  parseGhApiCheckRunSlurpPages,
+  type GhApiCheckRunLike,
 } from "./gh-api-paginate.ts";
+import { isRecord, parseJsonRecord } from "./json-guards.ts";
 
 export interface AutoMergeEnv {
   allowDependabot: boolean;
@@ -64,6 +66,7 @@ function resolveGhBinary(): string {
     "::error::gh CLI not found at /usr/bin/gh or /bin/gh; install GitHub CLI on the runner.",
   );
   process.exit(1);
+  throw new Error("gh CLI not found");
 }
 
 let ghBinaryCache: string | null = null;
@@ -83,11 +86,12 @@ function parseBool(value: string | undefined, name: string): boolean {
   }
   console.error(`::error::${name} must be true or false (got ${JSON.stringify(value)})`);
   process.exit(1);
+  throw new Error(`${name} must be true or false`);
 }
 
 function parseEnvCore(
   env: NodeJS.ProcessEnv,
-): Omit<AutoMergeEnv, "token"> {
+): Omit<AutoMergeEnv, "token" | "checksReadToken"> {
   const prNumber = Number(env.PULL_REQUEST_NUMBER ?? "");
   if (!Number.isInteger(prNumber) || prNumber <= 0) {
     console.error("::error::PULL_REQUEST_NUMBER must be a positive integer.");
@@ -141,7 +145,11 @@ export function parseEnv(env: NodeJS.ProcessEnv): AutoMergeEnv {
 }
 
 export function emitAutoMergeEligibility(env: NodeJS.ProcessEnv): void {
-  const decision = evaluateEligibility({ ...parseEnvCore(env), token: "unused" });
+  const decision = evaluateEligibility({
+    ...parseEnvCore(env),
+    token: "unused",
+    checksReadToken: "unused",
+  });
   const outputPath = (env.GITHUB_OUTPUT ?? "").trim();
   const eligible = decision.eligible ? "true" : "false";
   if (outputPath.length > 0) {
@@ -217,6 +225,27 @@ export function gh(
   };
 }
 
+function isPullRequestFileLike(value: unknown): value is PullRequestFileLike {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return typeof value.filename === "string";
+}
+
+function parsePullRequestFiles(stdout: string): PullRequestFileLike[] {
+  const parsed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(parsed)) {
+    throw new TypeError("expected array");
+  }
+  const files: PullRequestFileLike[] = [];
+  for (const entry of parsed) {
+    if (isPullRequestFileLike(entry)) {
+      files.push(entry);
+    }
+  }
+  return files;
+}
+
 export function fetchPullRequestFiles(cfg: AutoMergeEnv): PullRequestFileLike[] {
   const result = gh(
     ["api", `repos/${cfg.repository}/pulls/${cfg.prNumber}/files`, "--paginate"],
@@ -226,22 +255,53 @@ export function fetchPullRequestFiles(cfg: AutoMergeEnv): PullRequestFileLike[] 
   if (!result.ok) {
     console.error(`::error::Failed to list pull request files: ${result.stderr.trim()}`);
     process.exit(1);
+    throw new Error("Failed to list pull request files");
   }
   try {
-    const parsed = JSON.parse(result.stdout) as PullRequestFileLike[];
-    if (!Array.isArray(parsed)) {
-      throw new TypeError("expected array");
-    }
-    return parsed;
+    return parsePullRequestFiles(result.stdout);
   } catch {
     console.error("::error::Failed to parse pull request files JSON from gh api.");
     process.exit(1);
+    throw new Error("Failed to parse pull request files JSON");
   }
 }
 
 interface PullRequestReviewLike {
   state?: string;
   user?: { login?: string };
+}
+
+function isPullRequestReviewLike(value: unknown): value is PullRequestReviewLike {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.state !== undefined && typeof value.state !== "string") {
+    return false;
+  }
+  const user = value.user;
+  if (user !== undefined) {
+    if (!isRecord(user)) {
+      return false;
+    }
+    if (user.login !== undefined && typeof user.login !== "string") {
+      return false;
+    }
+  }
+  return true;
+}
+
+function parsePullRequestReviews(stdout: string): PullRequestReviewLike[] {
+  const parsed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(parsed)) {
+    throw new TypeError("expected array");
+  }
+  const reviews: PullRequestReviewLike[] = [];
+  for (const entry of parsed) {
+    if (isPullRequestReviewLike(entry)) {
+      reviews.push(entry);
+    }
+  }
+  return reviews;
 }
 
 export function listPullRequestReviews(cfg: AutoMergeEnv): PullRequestReviewLike[] {
@@ -253,12 +313,14 @@ export function listPullRequestReviews(cfg: AutoMergeEnv): PullRequestReviewLike
   if (!result.ok) {
     console.error(`::error::Failed to list pull request reviews: ${result.stderr.trim()}`);
     process.exit(1);
+    throw new Error("Failed to list pull request reviews");
   }
   try {
-    return JSON.parse(result.stdout) as PullRequestReviewLike[];
+    return parsePullRequestReviews(result.stdout);
   } catch {
     console.error("::error::Failed to parse pull request reviews JSON from gh api.");
     process.exit(1);
+    throw new Error("Failed to parse pull request reviews JSON");
   }
 }
 
@@ -301,13 +363,7 @@ export function reviewerAlreadyApproved(
   );
 }
 
-interface CheckRunLike {
-  name?: string;
-  status?: string;
-  conclusion?: string | null;
-}
-
-export function ciPassedSuccessfulOnHead(checkRuns: CheckRunLike[]): boolean {
+export function ciPassedSuccessfulOnHead(checkRuns: GhApiCheckRunLike[]): boolean {
   for (const run of checkRuns) {
     const name = (run.name ?? "").trim();
     if (!isCiPassedContext(name)) {
@@ -341,9 +397,9 @@ export function fetchCiPassedStateOnHead(cfg: AutoMergeEnv): boolean {
     console.error(`::error::Failed to list check runs for head commit: ${result.stderr.trim()}`);
     process.exit(1);
   }
-  let pages: { check_runs?: CheckRunLike[] }[];
+  let pages: ReturnType<typeof parseGhApiCheckRunSlurpPages>;
   try {
-    pages = parseGhApiSlurpStdout(result.stdout) as { check_runs?: CheckRunLike[] }[];
+    pages = parseGhApiCheckRunSlurpPages(result.stdout);
   } catch {
     console.error("::error::Failed to parse check runs JSON from gh api.");
     process.exit(1);
@@ -436,13 +492,15 @@ function pullRequestAutoMergeEnabled(cfg: AutoMergeEnv): boolean {
   if (!result.ok) {
     console.error(`::error::Failed to read pull request auto-merge state: ${result.stderr.trim()}`);
     process.exit(1);
+    throw new Error("Failed to read pull request auto-merge state");
   }
   try {
-    const body = JSON.parse(result.stdout) as { autoMergeRequest?: unknown };
+    const body = parseJsonRecord(result.stdout);
     return body.autoMergeRequest !== null && body.autoMergeRequest !== undefined;
   } catch {
     console.error("::error::Failed to parse pull request auto-merge JSON from gh.");
     process.exit(1);
+    throw new Error("Failed to parse pull request auto-merge JSON");
   }
 }
 

@@ -36,7 +36,7 @@ function baseCfg(overrides: Partial<AutoMergeEnv> = {}): AutoMergeEnv {
   };
 }
 
-test("dependabot update type eligibility", () => {
+void test("dependabot update type eligibility", () => {
   assert.equal(dependabotUpdateEligible("version-update:semver-patch", ""), true);
   assert.equal(dependabotUpdateEligible("version-update:semver-minor", ""), true);
   assert.equal(dependabotUpdateEligible("version-update:semver-major", ""), false);
@@ -44,13 +44,13 @@ test("dependabot update type eligibility", () => {
   assert.equal(dependabotUpdateEligible("", "dev-dependencies"), false);
 });
 
-test("release PR filename allowlist", () => {
+void test("release PR filename allowlist", () => {
   assert.equal(releasePrFilenameAllowed("CHANGELOG.md"), true);
   assert.equal(releasePrFilenameAllowed("packages/foo/CHANGELOG.md"), true);
   assert.equal(releasePrFilenameAllowed("README.md"), false);
 });
 
-test("package.json patch version-only", () => {
+void test("package.json patch version-only", () => {
   assert.equal(
     patchTouchesOnlyVersionField(`@@\n-"version": "1.0.0"\n+"version": "1.0.1"`),
     true,
@@ -58,7 +58,7 @@ test("package.json patch version-only", () => {
   assert.equal(patchTouchesOnlyVersionField(`@@\n+"description": "x"`), false);
 });
 
-test("releasePrFilesEligible", () => {
+void test("releasePrFilesEligible", () => {
   assert.equal(
     releasePrFilesEligible([
       { filename: "CHANGELOG.md" },
@@ -69,7 +69,7 @@ test("releasePrFilesEligible", () => {
   assert.equal(releasePrFilesEligible([{ filename: "src/index.ts" }]), false);
 });
 
-test("evaluateEligibility for authors", () => {
+void test("evaluateEligibility for authors", () => {
   assert.equal(evaluateEligibility(baseCfg()).eligible, true);
   assert.equal(
     evaluateEligibility(
@@ -110,12 +110,12 @@ test("evaluateEligibility for authors", () => {
   );
 });
 
-test("trusted human author login", () => {
+void test("trusted human author login", () => {
   assert.equal(isTrustedHumanAuthor("tn819"), true);
   assert.equal(isTrustedHumanAuthor("other"), false);
 });
 
-test("qualifying approval requires osloer-reviewer", () => {
+void test("qualifying approval requires osloer-reviewer", () => {
   assert.equal(
     hasQualifyingApproval([
       { user: { login: "greptile-apps[bot]" }, state: "APPROVED" },
@@ -137,7 +137,7 @@ test("qualifying approval requires osloer-reviewer", () => {
   );
 });
 
-test("ciPassedSuccessfulOnHead matches ci-passed conclusion", () => {
+void test("ciPassedSuccessfulOnHead matches ci-passed conclusion", () => {
   assert.equal(
     ciPassedSuccessfulOnHead([
       { name: "ci-passed", status: "completed", conclusion: "success" },

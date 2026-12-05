@@ -25,6 +25,36 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+
+function fetchRequestUrl(input: string | URL | Request): string {
+  if (typeof input === "string") {
+    return input;
+  }
+  if (input instanceof URL) {
+    return input.href;
+  }
+  return input.url;
+}
+
+class ProcessExitStub extends Error {}
+
+function fetchMismatchingPullRequest(): FetchLike {
+  return (input) => {
+    const url = fetchRequestUrl(input);
+    if (url.includes("/api/project_pull_requests/list")) {
+      return Promise.resolve(
+        jsonResponse({
+          pullRequests: [{ key: "17", commit: { sha: "f".repeat(40) } }],
+        }),
+      );
+    }
+    if (url.includes("/api/ce/activity")) {
+      return Promise.resolve(jsonResponse({ tasks: [] }));
+    }
+    return Promise.reject(new Error(`unexpected fetch ${url}`));
+  };
+}
+
 function baseConfig(overrides: Partial<SonarConfig> = {}): SonarConfig {
   const now = Date.now();
   return {
@@ -43,7 +73,7 @@ function baseConfig(overrides: Partial<SonarConfig> = {}): SonarConfig {
   };
 }
 
-test("resolveProjectKey uses explicit key when set", () => {
+void test("resolveProjectKey uses explicit key when set", () => {
   assert.equal(resolveProjectKey("custom_key", "org", "repo"), "custom_key");
   assert.equal(
     resolveProjectKey("  ", "osloer-industries", "lunch-money"),
@@ -53,23 +83,23 @@ test("resolveProjectKey uses explicit key when set", () => {
 
 function withMockedExit(run: () => void): number | undefined {
   let code: number | undefined;
-  const originalExit = process.exit;
-  process.exit = ((exitCode?: number) => {
-    code = exitCode ?? 0;
-    throw new Error("process.exit");
-  }) as typeof process.exit;
+  const originalExit = process.exit.bind(process);
+  process.exit = (exitCode?: number | string | null) => {
+    code = typeof exitCode === "number" ? exitCode : 0;
+    throw new ProcessExitStub();
+  };
   try {
     run();
     return code;
   } catch (error) {
-    assert.equal((error as Error).message, "process.exit");
+    assert.ok(error instanceof ProcessExitStub);
     return code;
   } finally {
     process.exit = originalExit;
   }
 }
 
-test("parseConfigFromEnv fails when SONAR_TOKEN is missing", () => {
+void test("parseConfigFromEnv fails when SONAR_TOKEN is missing", () => {
   const exitCode = withMockedExit(() =>
     parseConfigFromEnv({
       GITHUB_EVENT_NAME: "pull_request",
@@ -81,7 +111,7 @@ test("parseConfigFromEnv fails when SONAR_TOKEN is missing", () => {
   assert.equal(exitCode, 1);
 });
 
-test("parseConfigFromEnv rejects non pull_request events", () => {
+void test("parseConfigFromEnv rejects non pull_request events", () => {
   const exitCode = withMockedExit(() =>
     parseConfigFromEnv({
       SONAR_TOKEN: "tok",
@@ -94,7 +124,7 @@ test("parseConfigFromEnv rejects non pull_request events", () => {
   assert.equal(exitCode, 1);
 });
 
-test("hasInProgressCeForPullRequest detects pending tasks", () => {
+void test("hasInProgressCeForPullRequest detects pending tasks", () => {
   assert.equal(
     hasInProgressCeForPullRequest(
       [{ pullRequest: "17", status: "IN_PROGRESS" }],
@@ -108,14 +138,14 @@ test("hasInProgressCeForPullRequest detects pending tasks", () => {
   );
 });
 
-test("waitForPullRequestAnalysis waits when compute engine is still running", async () => {
+void test("waitForPullRequestAnalysis waits when compute engine is still running", async () => {
   const config = baseConfig();
   let listCalls = 0;
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
+  const fetchImpl: FetchLike = (input) => {
+    const url = fetchRequestUrl(input);
     if (url.includes("/api/project_pull_requests/list")) {
       listCalls += 1;
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         pullRequests: [
           {
             key: "17",
@@ -123,23 +153,24 @@ test("waitForPullRequestAnalysis waits when compute engine is still running", as
             commit: { sha: config.headSha },
           },
         ],
-      });
+      }));
     }
     if (url.includes("/api/ce/activity")) {
       if (listCalls < 2) {
-        return jsonResponse({
+        return Promise.resolve(jsonResponse({
           tasks: [{ pullRequest: "17", status: "IN_PROGRESS" }],
-        });
+        }));
       }
-      return jsonResponse({ tasks: [{ pullRequest: "17", status: "SUCCESS" }] });
+      return Promise.resolve(jsonResponse({ tasks: [{ pullRequest: "17", status: "SUCCESS" }] }));
     }
-    throw new Error(`unexpected fetch ${url}`);
+    return Promise.reject(new Error(`unexpected fetch ${url}`));
   };
 
   let tick = 0;
   const result = await waitForPullRequestAnalysis(config, fetchImpl, {
-    sleep: async () => {
+    sleep: (_ms) => {
       tick += 1;
+      return Promise.resolve();
     },
     now: () => config.startedAtMs + tick * 2,
   });
@@ -147,14 +178,14 @@ test("waitForPullRequestAnalysis waits when compute engine is still running", as
   assert.equal(listCalls >= 2, true);
 });
 
-test("waitForPullRequestAnalysis succeeds when commit sha matches", async () => {
+void test("waitForPullRequestAnalysis succeeds when commit sha matches", async () => {
   const config = baseConfig();
   let calls = 0;
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
+  const fetchImpl: FetchLike = (input) => {
+    const url = fetchRequestUrl(input);
     calls += 1;
     if (url.includes("/api/project_pull_requests/list")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         pullRequests: [
           {
             key: "17",
@@ -162,10 +193,10 @@ test("waitForPullRequestAnalysis succeeds when commit sha matches", async () => 
             commit: { sha: config.headSha },
           },
         ],
-      });
+      }));
     }
     if (url.includes("/api/ce/activity")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         tasks: [
           {
             id: "ce-abc",
@@ -174,46 +205,47 @@ test("waitForPullRequestAnalysis succeeds when commit sha matches", async () => 
             type: "REPORT",
           },
         ],
-      });
+      }));
     }
-    throw new Error(`unexpected fetch ${url}`);
+    return Promise.reject(new Error(`unexpected fetch ${url}`));
   };
 
   const result = await waitForPullRequestAnalysis(config, fetchImpl, {
-    sleep: async () => undefined,
+    sleep: (_ms) => Promise.resolve(),
     now: () => config.startedAtMs,
   });
   assert.equal(result.key, "17");
   assert.equal(calls >= 1, true);
 });
 
-test("waitForPullRequestAnalysis polls ce/task when ce-task-id is configured", async () => {
+void test("waitForPullRequestAnalysis polls ce/task when ce-task-id is configured", async () => {
   const config = baseConfig({ ceTaskId: "ce-explicit" });
   let ceTaskCalls = 0;
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
+  const fetchImpl: FetchLike = (input) => {
+    const url = fetchRequestUrl(input);
     if (url.includes("/api/project_pull_requests/list")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         pullRequests: [{ key: "17", commit: { sha: config.headSha } }],
-      });
+      }));
     }
     if (url.includes("/api/ce/activity")) {
-      return jsonResponse({ tasks: [] });
+      return Promise.resolve(jsonResponse({ tasks: [] }));
     }
     if (url.includes("/api/ce/task?id=ce-explicit")) {
       ceTaskCalls += 1;
       if (ceTaskCalls < 2) {
-        return jsonResponse({ task: { id: "ce-explicit", status: "IN_PROGRESS" } });
+        return Promise.resolve(jsonResponse({ task: { id: "ce-explicit", status: "IN_PROGRESS" } }));
       }
-      return jsonResponse({ task: { id: "ce-explicit", status: "SUCCESS" } });
+      return Promise.resolve(jsonResponse({ task: { id: "ce-explicit", status: "SUCCESS" } }));
     }
-    throw new Error(`unexpected fetch ${url}`);
+    return Promise.reject(new Error(`unexpected fetch ${url}`));
   };
 
   let tick = 0;
   const result = await waitForPullRequestAnalysis(config, fetchImpl, {
-    sleep: async () => {
+    sleep: (_ms) => {
       tick += 1;
+      return Promise.resolve();
     },
     now: () => config.startedAtMs + tick * 2,
   });
@@ -221,29 +253,17 @@ test("waitForPullRequestAnalysis polls ce/task when ce-task-id is configured", a
   assert.equal(ceTaskCalls >= 2, true);
 });
 
-test("waitForPullRequestAnalysis times out when commit never matches", async () => {
+void test("waitForPullRequestAnalysis times out when commit never matches", async () => {
   const config = baseConfig({ pollIntervalMs: 1, deadlineMs: Date.now() + 3 });
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
-    if (url.includes("/api/project_pull_requests/list")) {
-      return jsonResponse({
-        pullRequests: [
-          { key: "17", commit: { sha: "f".repeat(40) } },
-        ],
-      });
-    }
-    if (url.includes("/api/ce/activity")) {
-      return jsonResponse({ tasks: [] });
-    }
-    throw new Error(`unexpected fetch ${url}`);
-  };
+  const fetchImpl = fetchMismatchingPullRequest();
 
   let tick = 0;
   await assert.rejects(
     () =>
       waitForPullRequestAnalysis(config, fetchImpl, {
-        sleep: async () => {
+        sleep: (_ms) => {
           tick += 1;
+          return Promise.resolve();
         },
         now: () => config.startedAtMs + tick * 2,
       }),
@@ -251,15 +271,15 @@ test("waitForPullRequestAnalysis times out when commit never matches", async () 
   );
 });
 
-test("fetchOpenIssues paginates until all issues are collected", async () => {
+void test("fetchOpenIssues paginates until all issues are collected", async () => {
   const config = baseConfig();
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
+  const fetchImpl: FetchLike = (input) => {
+    const url = fetchRequestUrl(input);
     if (!url.includes("/api/issues/search")) {
-      throw new Error(`unexpected ${url}`);
+      return Promise.reject(new Error(`unexpected ${url}`));
     }
     if (url.includes("&p=1")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         total: 3,
         issues: [
           {
@@ -277,10 +297,10 @@ test("fetchOpenIssues paginates until all issues are collected", async () => {
             message: "two",
           },
         ],
-      });
+      }));
     }
     if (url.includes("&p=2")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         total: 3,
         issues: [
           {
@@ -291,28 +311,28 @@ test("fetchOpenIssues paginates until all issues are collected", async () => {
             message: "three",
           },
         ],
-      });
+      }));
     }
-    throw new Error(`unexpected page ${url}`);
+    return Promise.reject(new Error(`unexpected page ${url}`));
   };
 
   const issues = await fetchOpenIssues(config, fetchImpl);
   assert.equal(issues.length, 3);
 });
 
-test("fetchOpenIssuesWhenSettled keeps polling when the issue index grows", async () => {
+void test("fetchOpenIssuesWhenSettled keeps polling when the issue index grows", async () => {
   const config = baseConfig({ deadlineMs: Date.now() + 60_000 });
   let issueCalls = 0;
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
+  const fetchImpl: FetchLike = (input) => {
+    const url = fetchRequestUrl(input);
     if (!url.includes("/api/issues/search")) {
-      throw new Error(`unexpected ${url}`);
+      return Promise.reject(new Error(`unexpected ${url}`));
     }
     issueCalls += 1;
     if (issueCalls < 3) {
-      return jsonResponse({ total: 0, issues: [] });
+      return Promise.resolve(jsonResponse({ total: 0, issues: [] }));
     }
-    return jsonResponse({
+    return Promise.resolve(jsonResponse({
       total: 1,
       issues: [
         {
@@ -324,13 +344,14 @@ test("fetchOpenIssuesWhenSettled keeps polling when the issue index grows", asyn
           message: "one",
         },
       ],
-    });
+    }));
   };
 
   let tick = 0;
   const issues = await fetchOpenIssuesWhenSettled(config, fetchImpl, {
-    sleep: async () => {
+    sleep: (_ms) => {
       tick += 1;
+      return Promise.resolve();
     },
     now: () => config.startedAtMs + tick * 2,
   });
@@ -338,56 +359,57 @@ test("fetchOpenIssuesWhenSettled keeps polling when the issue index grows", asyn
   assert.equal(issueCalls >= 4, true);
 });
 
-test("runSonarZeroIssuesGate passes with zero open issues", async () => {
+void test("runSonarZeroIssuesGate passes with zero open issues", async () => {
   const config = baseConfig({ deadlineMs: Date.now() + 60_000 });
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
+  const fetchImpl: FetchLike = (input) => {
+    const url = fetchRequestUrl(input);
     if (url.includes("/api/project_pull_requests/list")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         pullRequests: [
           { key: "17", commit: { sha: config.headSha }, analysisDate: "now" },
         ],
-      });
+      }));
     }
     if (url.includes("/api/ce/activity")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         tasks: [{ id: "ce-1", pullRequest: "17", status: "SUCCESS", type: "REPORT" }],
-      });
+      }));
     }
     if (url.includes("/api/issues/search")) {
-      return jsonResponse({ total: 0, issues: [] });
+      return Promise.resolve(jsonResponse({ total: 0, issues: [] }));
     }
-    throw new Error(`unexpected ${url}`);
+    return Promise.reject(new Error(`unexpected ${url}`));
   };
 
   let tick = 0;
   const code = await runSonarZeroIssuesGate(config, fetchImpl, {
-    sleep: async () => {
+    sleep: (_ms) => {
       tick += 1;
+      return Promise.resolve();
     },
     now: () => config.startedAtMs + tick * 2,
   });
   assert.equal(code, 0);
 });
 
-test("runSonarZeroIssuesGate fails when issues remain", async () => {
+void test("runSonarZeroIssuesGate fails when issues remain", async () => {
   const config = baseConfig({ deadlineMs: Date.now() + 60_000 });
-  const fetchImpl: FetchLike = async (input) => {
-    const url = String(input);
+  const fetchImpl: FetchLike = (input) => {
+    const url = fetchRequestUrl(input);
     if (url.includes("/api/project_pull_requests/list")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         pullRequests: [
           { key: "17", commit: { sha: config.headSha }, analysisDate: "now" },
         ],
-      });
+      }));
     }
     if (url.includes("/api/ce/activity")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         tasks: [{ id: "ce-2", pullRequest: "17", status: "SUCCESS", type: "REPORT" }],
-      });
+      }));
     }
     if (url.includes("/api/issues/search")) {
-      return jsonResponse({
+      return Promise.resolve(jsonResponse({
         total: 1,
         issues: [
           {
@@ -398,26 +420,28 @@ test("runSonarZeroIssuesGate fails when issues remain", async () => {
             message: "Do not use namespace",
           },
         ],
-      });
+      }));
     }
-    throw new Error(`unexpected ${url}`);
+    return Promise.reject(new Error(`unexpected ${url}`));
   };
 
   let tick = 0;
   const code = await runSonarZeroIssuesGate(config, fetchImpl, {
     minPollsBeforeSettle: 1,
     settlePolls: 1,
-    sleep: async () => {
+    sleep: (_ms) => {
       tick += 1;
+      return Promise.resolve();
     },
     now: () => config.startedAtMs + tick * 2,
   });
   assert.equal(code, 1);
 });
 
-test("issuesSearchPath scopes SonarCloud PR issues to the organization", () => {
+void test("issuesSearchPath scopes SonarCloud PR issues to the organization", () => {
   const path = issuesSearchPath(
     {
+      host: "https://sonarcloud.io",
       organization: "osloer-industries",
       projectKey: "osloer-industries_demo",
       pullRequestNumber: 51,
@@ -431,7 +455,7 @@ test("issuesSearchPath scopes SonarCloud PR issues to the organization", () => {
   assert.match(path, /pullRequest=51/);
 });
 
-test("findCeTaskIdForPullRequest picks pull-request scoped task ids", () => {
+void test("findCeTaskIdForPullRequest picks pull-request scoped task ids", () => {
   const id = findCeTaskIdForPullRequest(
     [
       { id: "other", pullRequest: "18", status: "SUCCESS" },
@@ -443,7 +467,7 @@ test("findCeTaskIdForPullRequest picks pull-request scoped task ids", () => {
   assert.equal(normalizeCeStatus("success"), "SUCCESS");
 });
 
-test("analysisMatchesHead is case-insensitive", () => {
+void test("analysisMatchesHead is case-insensitive", () => {
   assert.equal(
     analysisMatchesHead(
       { key: "1", commit: { sha: "AbCd".padEnd(40, "0") } },

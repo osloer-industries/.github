@@ -7,7 +7,7 @@ const WORKFLOW = fileURLToPath(
   new URL("../workflows/auto-merge.yml", import.meta.url),
 );
 
-test("Sync auto-merge runs without eligibility gate for cleanup", () => {
+void test("Sync auto-merge runs without eligibility gate for cleanup", () => {
   const yaml = readFileSync(WORKFLOW, "utf8");
   const syncMatch =
     /- name: Sync auto-merge state[\s\S]*?if:[\s\S]*?env:/m.exec(yaml);

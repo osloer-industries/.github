@@ -6,15 +6,25 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.agents-md-gate.json",
-    "lint:ox": "oxlint -c .oxlintrc.json scripts",
-    "lint:md:config": "node --experimental-strip-types scripts/lint-org-workflow-block-md.ts",
-    "check": "npm run lint:ox && npm run typecheck"
+    "check": "npm run check:no-claude-md && npm run lint:ox && npm run lint:suppressions && npm run lint:deps && npm run typecheck && npm run lint:md:tools && npm run lint:md:config && npm run lint:knip",
+    "check:fast": "npm run lint:ox && npm run lint:suppressions && npm run check:no-claude-md && npm run lint:deps && npm run typecheck",
+    "precommit": "npm run check:fast",
+    "check:no-claude-md": "node --experimental-strip-types scripts/check-no-claude-md.ts",
+    "lint:ox": "oxlint -c .oxlintrc.json scripts actions",
+    "lint:suppressions": "node --experimental-strip-types scripts/count-suppressions.ts",
+    "lint:deps": "node --experimental-strip-types scripts/lint-deps.ts",
+    "lint:knip": "knip",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.agents-md-gate.json",
+    "lint:md:tools": "markdownlint-cli2 --version",
+    "lint:md:config": "node --experimental-strip-types scripts/lint-org-workflow-block-md.ts"
   },
   "devDependencies": {
-    "@types/node": "24.10.1",
-    "markdownlint-cli2": "0.24.1",
-    "oxlint": "1.24.0",
-    "typescript": "5.9.3"
+    "@types/node": "24.19.2",
+    "dependency-cruiser": "18.8.0",
+    "knip": "6.46.1",
+    "markdownlint-cli2": "0.24.2",
+    "oxlint": "1.94.0",
+    "oxlint-tsgolint": "7.0.2008",
+    "typescript": "7.1.0-beta"
   }
 }

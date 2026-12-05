@@ -1,20 +1,11 @@
 /**
  * Contract checks for ci-passed reusable workflow and repository CI wiring.
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const REUSABLE = ".github/workflows/ci-passed.yml";
 const CI_WORKFLOW = ".github/workflows/ci.yml";
 const GATE_SCRIPT = ".github/scripts/ci-passed-gate.ts";
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
 
 let failed = false;
 
@@ -29,9 +20,9 @@ function requireSubstring(path: string, content: string, needle: string, message
   }
 }
 
-const reusable = load(REUSABLE);
-const ci = load(CI_WORKFLOW);
-const script = load(GATE_SCRIPT);
+const reusable = readRequiredFile(REUSABLE);
+const ci = readRequiredFile(CI_WORKFLOW);
+const script = readRequiredFile(GATE_SCRIPT);
 
 const reusableNeedles: [string, string][] = [
   ["job.workflow_sha", "must checkout gate script at job.workflow_sha"],

@@ -6,6 +6,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { isRecord, parseJsonRecord } from "./json-guards.ts";
 
 export interface PullRequestEventFields {
   number: number;
@@ -47,6 +48,7 @@ function resolveGhBinary(): string {
     "::error::gh CLI not found at /usr/bin/gh or /bin/gh; install GitHub CLI on the runner.",
   );
   process.exit(1);
+  throw new Error("gh CLI not found");
 }
 
 function writeOutput(name: string, value: string): void {
@@ -88,7 +90,14 @@ function pullRequestNumberFromClientPayload(
   if (raw === undefined || raw === null) {
     return null;
   }
-  const n = typeof raw === "number" ? raw : Number(String(raw).trim());
+  let n: number;
+  if (typeof raw === "number") {
+    n = raw;
+  } else if (typeof raw === "string") {
+    n = Number(raw.trim());
+  } else {
+    return null;
+  }
   if (!Number.isInteger(n) || n <= 0) {
     return null;
   }
@@ -156,11 +165,153 @@ export function fetchPullRequestFieldsViaGh(
     return null;
   }
   try {
-    const parsed = JSON.parse(result.stdout ?? "") as GithubPullRequestLike;
+    const root = parseJsonRecord(result.stdout ?? "");
+    const parsed = parseGithubPullRequestLike(root);
+    if (parsed === null) {
+      return null;
+    }
     return parsePullRequestApiResponse(parsed);
   } catch {
     return null;
   }
+}
+
+function parseGithubUserLike(value: unknown): GithubUserLike | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const login = value.login;
+  if (login !== undefined && typeof login !== "string") {
+    return undefined;
+  }
+  const user: GithubUserLike = {};
+  if (login !== undefined) {
+    user.login = login;
+  }
+  return user;
+}
+
+function parseGithubPullRequestHead(value: unknown): GithubPullRequestLike["head"] | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!isRecord(value)) {
+    return null;
+  }
+  const ref = value.ref;
+  const sha = value.sha;
+  if (ref !== undefined && typeof ref !== "string") {
+    return null;
+  }
+  if (sha !== undefined && typeof sha !== "string") {
+    return null;
+  }
+  const head: NonNullable<GithubPullRequestLike["head"]> = {};
+  if (ref !== undefined) {
+    head.ref = ref;
+  }
+  if (sha !== undefined) {
+    head.sha = sha;
+  }
+  return head;
+}
+
+function githubPullRequestScalars(
+  value: Record<string, unknown>,
+): { number?: number; draft?: boolean; body?: string } | null {
+  const number = value.number;
+  if (number !== undefined && (typeof number !== "number" || !Number.isInteger(number))) {
+    return null;
+  }
+  const draft = value.draft;
+  if (draft !== undefined && typeof draft !== "boolean") {
+    return null;
+  }
+  const body = value.body;
+  if (body !== undefined && body !== null && typeof body !== "string") {
+    return null;
+  }
+  const scalars: { number?: number; draft?: boolean; body?: string } = {};
+  if (number !== undefined) {
+    scalars.number = number;
+  }
+  if (draft !== undefined) {
+    scalars.draft = draft;
+  }
+  if (typeof body === "string") {
+    scalars.body = body;
+  }
+  return scalars;
+}
+
+function parseGithubPullRequestLike(value: unknown): GithubPullRequestLike | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const scalars = githubPullRequestScalars(value);
+  if (scalars === null) {
+    return null;
+  }
+  const user = parseGithubUserLike(value.user);
+  const head = parseGithubPullRequestHead(value.head);
+  if (head === null) {
+    return null;
+  }
+  const pr: GithubPullRequestLike = {};
+  if (scalars.number !== undefined) {
+    pr.number = scalars.number;
+  }
+  if (scalars.draft !== undefined) {
+    pr.draft = scalars.draft;
+  }
+  if (scalars.body !== undefined) {
+    pr.body = scalars.body;
+  }
+  if (user !== undefined) {
+    pr.user = user;
+  }
+  if (head !== undefined) {
+    pr.head = head;
+  }
+  return pr;
+}
+
+function parseGithubEventPayload(value: unknown): GithubEventPayload | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const pullRequest = value.pull_request;
+  let embedded: GithubPullRequestLike | undefined;
+  if (pullRequest !== undefined) {
+    const parsed = parseGithubPullRequestLike(pullRequest);
+    if (parsed === null) {
+      return null;
+    }
+    embedded = parsed;
+  }
+  const payload: GithubEventPayload = {};
+  if (embedded !== undefined) {
+    payload.pull_request = embedded;
+  }
+  if (value.client_payload !== undefined) {
+    if (!isRecord(value.client_payload)) {
+      return null;
+    }
+    const pullRequestNumber = value.client_payload.pull_request_number;
+    if (
+      pullRequestNumber !== undefined &&
+      typeof pullRequestNumber !== "number" &&
+      typeof pullRequestNumber !== "string"
+    ) {
+      return null;
+    }
+    const clientPayload: NonNullable<GithubEventPayload["client_payload"]> = {};
+    if (pullRequestNumber !== undefined) {
+      clientPayload.pull_request_number = pullRequestNumber;
+    }
+    payload.client_payload = clientPayload;
+  }
+  return payload;
 }
 
 export function resolvePullRequestFields(
@@ -204,7 +355,13 @@ export function emitPullRequestContextFromEnv(
 
   let payload: GithubEventPayload;
   try {
-    payload = JSON.parse(readFileSync(eventPath, "utf8")) as GithubEventPayload;
+    const parsed: unknown = JSON.parse(readFileSync(eventPath, "utf8"));
+    const eventPayload = parseGithubEventPayload(parsed);
+    if (eventPayload === null) {
+      console.error("::error::GITHUB_EVENT_PATH JSON is not a valid event payload.");
+      process.exit(1);
+    }
+    payload = eventPayload;
   } catch {
     console.error("::error::Failed to parse GITHUB_EVENT_PATH as JSON.");
     process.exit(1);

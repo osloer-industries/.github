@@ -7,6 +7,7 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { isRecord, parseJsonRecord, type JsonObject } from "./json-guards.ts";
 
 export const CI_PASSED_CONTEXT = "ci-passed";
 
@@ -22,6 +23,7 @@ function resolveGhBinary(): string {
     "::error::gh CLI not found at /usr/bin/gh or /bin/gh; install GitHub CLI on the runner.",
   );
   process.exit(1);
+  throw new Error("gh CLI not found");
 }
 
 export interface GhApiResult {
@@ -129,19 +131,20 @@ function contextsFromProtectionChecks(rows: unknown): string[] {
     return contexts;
   }
   for (const row of rows) {
-    if (row !== null && typeof row === "object") {
-      pushNonEmpty(contexts, (row as { context?: string }).context);
+    if (isRecord(row)) {
+      const context = row.context;
+      pushNonEmpty(contexts, typeof context === "string" ? context : undefined);
     }
   }
   return contexts;
 }
 
-export function contextsFromBranchProtection(payload: Record<string, unknown>): string[] {
+export function contextsFromBranchProtection(payload: JsonObject): string[] {
   const block = payload.required_status_checks;
-  if (block === null || typeof block !== "object") {
+  if (!isRecord(block)) {
     return [];
   }
-  const checks = block as Record<string, unknown>;
+  const checks = block;
   const contexts = contextsFromProtectionChecks(checks.checks);
   appendLegacyContextStrings(
     contexts,
@@ -182,12 +185,52 @@ function writeOutput(name: string, value: string): void {
   appendFileSync(outputPath, `${name}=${escaped}\n`, "utf8");
 }
 
-function parseJsonArray<T>(stdout: string): T[] {
-  const parsed = JSON.parse(stdout) as T[];
+function parseRulesetSummaries(stdout: string): RulesetSummary[] {
+  const parsed: unknown = JSON.parse(stdout);
   if (!Array.isArray(parsed)) {
     throw new TypeError("expected JSON array");
   }
-  return parsed;
+  const summaries: RulesetSummary[] = [];
+  for (const entry of parsed) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const summary: RulesetSummary = {};
+    if (typeof entry.id === "number") {
+      summary.id = entry.id;
+    }
+    if (typeof entry.enforcement === "string") {
+      summary.enforcement = entry.enforcement;
+    }
+    if (typeof entry.target === "string") {
+      summary.target = entry.target;
+    }
+    summaries.push(summary);
+  }
+  return summaries;
+}
+
+function parseRulesetRules(stdout: string): RulesetRule[] {
+  const body = parseJsonRecord(stdout);
+  const rulesValue = body.rules;
+  if (!Array.isArray(rulesValue)) {
+    return [];
+  }
+  const rules: RulesetRule[] = [];
+  for (const entry of rulesValue) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const rule: RulesetRule = {};
+    if (typeof entry.type === "string") {
+      rule.type = entry.type;
+    }
+    if (isRecord(entry.parameters)) {
+      rule.parameters = entry.parameters;
+    }
+    rules.push(rule);
+  }
+  return rules;
 }
 
 function loadRulesetContexts(
@@ -201,7 +244,7 @@ function loadRulesetContexts(
   }
   let summaries: RulesetSummary[];
   try {
-    summaries = parseJsonArray<RulesetSummary>(list.stdout);
+    summaries = parseRulesetSummaries(list.stdout);
   } catch {
     return [];
   }
@@ -216,13 +259,12 @@ function loadRulesetContexts(
     if (!detail.ok) {
       continue;
     }
-    let body: { rules?: RulesetRule[] };
+    let rules: RulesetRule[];
     try {
-      body = JSON.parse(detail.stdout) as { rules?: RulesetRule[] };
+      rules = parseRulesetRules(detail.stdout);
     } catch {
       continue;
     }
-    const rules = body.rules ?? [];
     contexts.push(...contextsFromRulesetRules(rules));
   }
   return contexts;
@@ -240,7 +282,7 @@ function loadBranchProtectionContexts(
     return [];
   }
   try {
-    const payload = JSON.parse(result.stdout) as Record<string, unknown>;
+    const payload = parseJsonRecord(result.stdout);
     return contextsFromBranchProtection(payload);
   } catch {
     return [];
@@ -268,7 +310,9 @@ export function mainWithDeps(deps: {
     process.exit(1);
   }
 
-  const [owner, repo] = repository.split("/");
+  const parts = repository.split("/");
+  const owner = parts[0] ?? "";
+  const repo = parts[1] ?? "";
   const contexts = deps.fetchContexts(token, owner, repo, meta.defaultBranch);
   const decision = evaluateCiPassedPreflight(contexts);
   writeOutput("proceed", decision.proceed ? "true" : "false");
@@ -290,8 +334,9 @@ function defaultFetchRepoMeta(
     return { ok: false, defaultBranch: "" };
   }
   try {
-    const body = JSON.parse(result.stdout) as { default_branch?: string };
-    const branch = (body.default_branch ?? "").trim();
+    const body = parseJsonRecord(result.stdout);
+    const defaultBranch = body.default_branch;
+    const branch = (typeof defaultBranch === "string" ? defaultBranch : "").trim();
     if (branch.length === 0) {
       return { ok: false, defaultBranch: "" };
     }

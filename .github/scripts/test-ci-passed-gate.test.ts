@@ -9,7 +9,7 @@ import {
   runCiPassedGate,
 } from "./ci-passed-gate.ts";
 
-test("findNeedsFailures accepts success only by default", () => {
+void test("findNeedsFailures accepts success only by default", () => {
   assert.deepEqual(findNeedsFailures({ lint: { result: "success" } }), []);
   assert.deepEqual(findNeedsFailures({ lint: { result: "failure" } }), ["lint: failure"]);
   assert.deepEqual(findNeedsFailures({ lint: { result: "skipped" } }), ["lint: skipped"]);
@@ -19,7 +19,7 @@ test("findNeedsFailures accepts success only by default", () => {
   ]);
 });
 
-test("allows sonar-analyze skipped only on merge_group", () => {
+void test("allows sonar-analyze skipped only on merge_group", () => {
   const needs = {
     "sonar-analyze": { result: "skipped" },
     quality: { result: "success" },
@@ -30,7 +30,7 @@ test("allows sonar-analyze skipped only on merge_group", () => {
   assert.deepEqual(findNeedsFailures(needs, "schedule"), ["sonar-analyze: skipped"]);
 });
 
-test("allows sonar-zero-open-issues skipped on push", () => {
+void test("allows sonar-zero-open-issues skipped on push", () => {
   const needs = {
     "sonar-zero-open-issues": { result: "skipped" },
     quality: { result: "success" },
@@ -39,7 +39,7 @@ test("allows sonar-zero-open-issues skipped on push", () => {
   assert.deepEqual(findNeedsFailures(needs, "schedule"), []);
 });
 
-test("allows codeql skipped on pull_request when run-codeql is false", () => {
+void test("allows codeql skipped on pull_request when run-codeql is false", () => {
   const needs = {
     "ci-paths-scope": {
       result: "success",
@@ -51,7 +51,7 @@ test("allows codeql skipped on pull_request when run-codeql is false", () => {
   assert.deepEqual(findNeedsFailures(needs, "pull_request"), []);
 });
 
-test("rejects codeql skipped on pull_request when run-codeql is true", () => {
+void test("rejects codeql skipped on pull_request when run-codeql is true", () => {
   const needs = {
     "ci-paths-scope": {
       result: "success",
@@ -62,7 +62,7 @@ test("rejects codeql skipped on pull_request when run-codeql is true", () => {
   assert.deepEqual(findNeedsFailures(needs, "pull_request"), ["codeql: skipped"]);
 });
 
-test("allows codeql skipped on push when docs-only scope", () => {
+void test("allows codeql skipped on push when docs-only scope", () => {
   const needs = {
     "ci-paths-scope": {
       result: "success",
@@ -74,7 +74,7 @@ test("allows codeql skipped on push when docs-only scope", () => {
   assert.deepEqual(findNeedsFailures(needs, "push"), []);
 });
 
-test("allows workflow-security skipped when workflows unchanged", () => {
+void test("allows workflow-security skipped when workflows unchanged", () => {
   const needs = {
     "workflow-security": { result: "skipped" },
     quality: { result: "success" },
@@ -83,7 +83,7 @@ test("allows workflow-security skipped when workflows unchanged", () => {
   assert.deepEqual(findNeedsFailures(needs, "push"), []);
 });
 
-test("allows upstream jobs skipped on docs-only scope", () => {
+void test("allows upstream jobs skipped on docs-only scope", () => {
   const needs = {
     "ci-paths-scope": {
       result: "success",
@@ -97,7 +97,7 @@ test("allows upstream jobs skipped on docs-only scope", () => {
   assert.equal(isDocsOnlyCiScope(needs, "ci-paths-scope"), true);
 });
 
-test("docs-only scope still requires ci-paths-scope success", () => {
+void test("docs-only scope still requires ci-paths-scope success", () => {
   const needs = {
     "ci-paths-scope": { result: "failure" },
     quality: { result: "skipped" },
@@ -108,7 +108,7 @@ test("docs-only scope still requires ci-paths-scope success", () => {
   ]);
 });
 
-test("allows Sonar jobs skipped on workflow-only pull requests", () => {
+void test("allows Sonar jobs skipped on workflow-only pull requests", () => {
   const needs = {
     "ci-paths-scope": {
       result: "success",
@@ -126,7 +126,7 @@ test("allows Sonar jobs skipped on workflow-only pull requests", () => {
   assert.deepEqual(findNeedsFailures(needs, "pull_request"), []);
 });
 
-test("rejects sonar-zero-open-issues skipped, cancelled, or missing on pull_request", () => {
+void test("rejects sonar-zero-open-issues skipped, cancelled, or missing on pull_request", () => {
   const skipped = { "sonar-zero-open-issues": { result: "skipped" } };
   const cancelled = { "sonar-zero-open-issues": { result: "cancelled" } };
   const missing = { "sonar-zero-open-issues": { result: "" } };
@@ -143,13 +143,13 @@ test("rejects sonar-zero-open-issues skipped, cancelled, or missing on pull_requ
   );
 });
 
-test("rejects sonar-zero-open-issues failure on any event", () => {
+void test("rejects sonar-zero-open-issues failure on any event", () => {
   const needs = { "sonar-zero-open-issues": { result: "failure" } };
   assert.deepEqual(findNeedsFailures(needs, "push"), ["sonar-zero-open-issues: failure"]);
   assert.deepEqual(findNeedsFailures(needs, "pull_request"), ["sonar-zero-open-issues: failure"]);
 });
 
-test("does not allow arbitrary jobs skipped on push", () => {
+void test("does not allow arbitrary jobs skipped on push", () => {
   assert.deepEqual(findNeedsFailures({ quality: { result: "skipped" } }, "push"), [
     "quality: skipped",
   ]);
@@ -158,7 +158,7 @@ test("does not allow arbitrary jobs skipped on push", () => {
   ]);
 });
 
-test("parseSonarZeroIssuesJobId rejects multiple job ids", () => {
+void test("parseSonarZeroIssuesJobId rejects multiple job ids", () => {
   assert.throws(
     () => parseSonarZeroIssuesJobId("sonar-zero-open-issues,harness-approval"),
     /comma/i,
@@ -168,7 +168,7 @@ test("parseSonarZeroIssuesJobId rejects multiple job ids", () => {
   assert.equal(parseSonarZeroIssuesJobId(undefined), "sonar-zero-open-issues");
 });
 
-test("renamed sonar job id may skip on push only for that id", () => {
+void test("renamed sonar job id may skip on push only for that id", () => {
   const needs = { "custom-sonar-gate": { result: "skipped" }, quality: { result: "success" } };
   assert.deepEqual(findNeedsFailures(needs, "push", "custom-sonar-gate"), []);
   assert.deepEqual(findNeedsFailures(needs, "push", "sonar-zero-open-issues"), [
@@ -176,7 +176,7 @@ test("renamed sonar job id may skip on push only for that id", () => {
   ]);
 });
 
-test("runCiPassedGate rejects comma-separated SONAR_ZERO_ISSUES_JOB", () => {
+void test("runCiPassedGate rejects comma-separated SONAR_ZERO_ISSUES_JOB", () => {
   assert.equal(
     runCiPassedGate(
       JSON.stringify({ a: { result: "success" } }),
@@ -187,19 +187,19 @@ test("runCiPassedGate rejects comma-separated SONAR_ZERO_ISSUES_JOB", () => {
   );
 });
 
-test("requires GITHUB_EVENT_NAME to allow Sonar skip off pull_request", () => {
+void test("requires GITHUB_EVENT_NAME to allow Sonar skip off pull_request", () => {
   assert.deepEqual(findNeedsFailures({ "sonar-zero-open-issues": { result: "skipped" } }), [
     "sonar-zero-open-issues: skipped",
   ]);
 });
 
-test("parseNeedsJson fails closed on invalid input", () => {
+void test("parseNeedsJson fails closed on invalid input", () => {
   assert.throws(() => parseNeedsJson(""), /empty/);
   assert.throws(() => parseNeedsJson("[]"), /object/);
   assert.throws(() => parseNeedsJson(JSON.stringify({ job: { result: 1 } })), /invalid/);
 });
 
-test("runCiPassedGate exit codes", () => {
+void test("runCiPassedGate exit codes", () => {
   assert.equal(
     runCiPassedGate(
       JSON.stringify({ a: { result: "success" }, b: { result: "success" } }),

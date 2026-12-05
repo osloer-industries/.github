@@ -43,8 +43,35 @@ function indentScript(body: string): string {
     .join("\n");
 }
 
-function extractInlineBody(workflowPath: string = WORKFLOW): string {
-  const content = readFileSync(workflowPath, { encoding: "utf-8" });
+function trimBlankEdges(lines: string[]): string[] {
+  let out = [...lines];
+  while (out.length > 0 && !out[0]?.trim()) {
+    out = out.slice(1);
+  }
+  while (out.length > 0 && !out.at(-1)?.trim()) {
+    out = out.slice(0, -1);
+  }
+  return out;
+}
+
+function stripWorkflowIndent(lines: string[]): string[] {
+  const stripped: string[] = [];
+  for (const line of lines) {
+    if (!line.trim()) {
+      stripped.push("");
+      continue;
+    }
+    if (!line.startsWith(INLINE_INDENT)) {
+      throw new Error(
+        `Inline validator line missing workflow indent prefix: ${JSON.stringify(line.slice(0, 40))}`,
+      );
+    }
+    stripped.push(line.slice(INLINE_INDENT.length));
+  }
+  return trimBlankEdges(stripped);
+}
+
+function matchHerdocBody(content: string, workflowPath: string): string[] {
   const escapedTarget = escapeForRegExp(HEREDOC_TARGET);
   const pattern = new RegExp(
     String.raw`^[ \t]*` +
@@ -60,36 +87,17 @@ function extractInlineBody(workflowPath: string = WORKFLOW): string {
       `Inline validator marker <<'${MARKER}' not found in ${workflowPath}`,
     );
   }
-  let lines = match[1].split("\n");
-  while (lines.length > 0 && !lines[0]?.trim()) {
-    lines.shift();
-  }
-  while (lines.length > 0 && !lines.at(-1)?.trim()) {
-    lines.pop();
-  }
+  const body = match[1] ?? "";
+  return trimBlankEdges(body.split("\n"));
+}
+
+function extractInlineBody(workflowPath: string = WORKFLOW): string {
+  const content = readFileSync(workflowPath, { encoding: "utf-8" });
+  const lines = matchHerdocBody(content, workflowPath);
   if (lines.length === 0) {
     return "";
   }
-  const stripped: string[] = [];
-  for (const line of lines) {
-    if (!line.trim()) {
-      stripped.push("");
-      continue;
-    }
-    if (!line.startsWith(INLINE_INDENT)) {
-      throw new Error(
-        `Inline validator line missing workflow indent prefix: ${JSON.stringify(line.slice(0, 40))}`,
-      );
-    }
-    stripped.push(line.slice(INLINE_INDENT.length));
-  }
-  while (stripped.length > 0 && !stripped[0]?.trim()) {
-    stripped.shift();
-  }
-  while (stripped.length > 0 && !stripped.at(-1)?.trim()) {
-    stripped.pop();
-  }
-  return `${stripped.join("\n")}\n`;
+  return `${stripWorkflowIndent(lines).join("\n")}\n`;
 }
 
 function assertInlineMatchesCanonical(): void {

@@ -8,6 +8,7 @@ import { appendFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { DEPENDABOT_LOGIN } from "./auto-merge-eligibility.ts";
+import { isRecord } from "./json-guards.ts";
 
 const GH_BIN_CANDIDATES = ["/usr/bin/gh", "/bin/gh"] as const;
 
@@ -20,6 +21,21 @@ export interface PullRequestCommitLike {
   committer?: { login?: string | null };
 }
 
+function isPullRequestCommitLike(value: unknown): value is PullRequestCommitLike {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const author = value.author;
+  if (author !== undefined && author !== null && !isRecord(author)) {
+    return false;
+  }
+  const commit = value.commit;
+  if (commit !== undefined && !isRecord(commit)) {
+    return false;
+  }
+  return true;
+}
+
 function resolveGhBinary(): string {
   for (const candidate of GH_BIN_CANDIDATES) {
     if (existsSync(candidate)) {
@@ -30,6 +46,7 @@ function resolveGhBinary(): string {
     "::error::gh CLI not found at /usr/bin/gh or /bin/gh; install GitHub CLI on the runner.",
   );
   process.exit(1);
+  throw new Error("gh CLI not found");
 }
 
 function ghApi(
@@ -248,6 +265,44 @@ function writeOutput(name: string, value: string): void {
   appendFileSync(outputPath, `${name}=${escaped}\n`, "utf8");
 }
 
+function parsePullRequestCommits(stdout: string): PullRequestCommitLike[] {
+  const parsed: unknown = JSON.parse(stdout);
+  if (!Array.isArray(parsed)) {
+    throw new TypeError("expected array");
+  }
+  const commits: PullRequestCommitLike[] = [];
+  for (const entry of parsed) {
+    if (isPullRequestCommitLike(entry)) {
+      commits.push(entry);
+    }
+  }
+  return commits;
+}
+
+function loadDependabotCommitsFromApi(
+  repository: string,
+  prNumber: number,
+  token: string,
+): PullRequestCommitLike[] {
+  const result = ghApi(
+    `repos/${repository}/pulls/${prNumber}/commits`,
+    token,
+    repository,
+  );
+  if (!result.ok) {
+    console.error(`::error::Failed to list pull request commits: ${result.stderr.trim()}`);
+    process.exit(1);
+    throw new Error("Failed to list pull request commits");
+  }
+  try {
+    return parsePullRequestCommits(result.stdout);
+  } catch {
+    console.error("::error::Failed to parse pull request commits JSON from gh api.");
+    process.exit(1);
+    throw new Error("Failed to parse pull request commits JSON");
+  }
+}
+
 function main(): void {
   const token = (process.env.GITHUB_TOKEN ?? "").trim();
   const repository = (process.env.GITHUB_REPOSITORY ?? "").trim();
@@ -261,27 +316,7 @@ function main(): void {
     process.exit(1);
   }
 
-  const result = ghApi(
-    `repos/${repository}/pulls/${prNumber}/commits`,
-    token,
-    repository,
-  );
-  if (!result.ok) {
-    console.error(`::error::Failed to list pull request commits: ${result.stderr.trim()}`);
-    process.exit(1);
-  }
-
-  let commits: PullRequestCommitLike[];
-  try {
-    commits = JSON.parse(result.stdout) as PullRequestCommitLike[];
-    if (!Array.isArray(commits)) {
-      throw new TypeError("expected array");
-    }
-  } catch {
-    console.error("::error::Failed to parse pull request commits JSON from gh api.");
-    process.exit(1);
-  }
-
+  const commits = loadDependabotCommitsFromApi(repository, prNumber, token);
   const decision = assessDependabotPullRequest(commits);
   writeOutput("proceed", decision.proceed ? "true" : "false");
   writeOutput("skip-reason", decision.reason);

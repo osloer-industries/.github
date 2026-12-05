@@ -326,15 +326,32 @@ export function runCiPassedGate(
   sonarZeroIssuesJobRaw?: string,
   extraJobIds: Partial<CiPassedGateJobIds> = {},
 ): number {
+  const jobIdEnv: {
+    sonarZeroIssuesJob?: string;
+    codeqlJob?: string;
+    workflowSecurityJob?: string;
+    ciPathsScopeJob?: string;
+    ciPassedJob?: string;
+  } = {};
+  if (sonarZeroIssuesJobRaw !== undefined) {
+    jobIdEnv.sonarZeroIssuesJob = sonarZeroIssuesJobRaw;
+  }
+  if (extraJobIds.codeqlJobId !== undefined) {
+    jobIdEnv.codeqlJob = extraJobIds.codeqlJobId;
+  }
+  if (extraJobIds.workflowSecurityJobId !== undefined) {
+    jobIdEnv.workflowSecurityJob = extraJobIds.workflowSecurityJobId;
+  }
+  if (extraJobIds.ciPathsScopeJobId !== undefined) {
+    jobIdEnv.ciPathsScopeJob = extraJobIds.ciPathsScopeJobId;
+  }
+  if (extraJobIds.ciPassedJobId !== undefined) {
+    jobIdEnv.ciPassedJob = extraJobIds.ciPassedJobId;
+  }
+
   let jobIds: CiPassedGateJobIds;
   try {
-    jobIds = parseCiPassedGateJobIds({
-      sonarZeroIssuesJob: sonarZeroIssuesJobRaw,
-      codeqlJob: extraJobIds.codeqlJobId,
-      workflowSecurityJob: extraJobIds.workflowSecurityJobId,
-      ciPathsScopeJob: extraJobIds.ciPathsScopeJobId,
-      ciPassedJob: extraJobIds.ciPassedJobId,
-    });
+    jobIds = parseCiPassedGateJobIds(jobIdEnv);
   } catch (error: unknown) {
     console.error(`::error::${formatCaughtError(error)}`);
     return 1;
@@ -371,14 +388,20 @@ function main(): void {
   const workflowSecurityJob = process.env.WORKFLOW_SECURITY_JOB;
   const ciPathsScopeJob = process.env.CI_PATHS_SCOPE_JOB;
   const ciPassedJob = process.env.CI_PASSED_JOB;
-  process.exit(
-    runCiPassedGate(needsJson, eventName, sonarZeroIssuesJobRaw, {
-      codeqlJobId: codeqlJob,
-      workflowSecurityJobId: workflowSecurityJob,
-      ciPathsScopeJobId: ciPathsScopeJob,
-      ciPassedJobId: ciPassedJob,
-    }),
-  );
+  const extraJobIds: Partial<CiPassedGateJobIds> = {};
+  if (codeqlJob !== undefined) {
+    extraJobIds.codeqlJobId = codeqlJob;
+  }
+  if (workflowSecurityJob !== undefined) {
+    extraJobIds.workflowSecurityJobId = workflowSecurityJob;
+  }
+  if (ciPathsScopeJob !== undefined) {
+    extraJobIds.ciPathsScopeJobId = ciPathsScopeJob;
+  }
+  if (ciPassedJob !== undefined) {
+    extraJobIds.ciPassedJobId = ciPassedJob;
+  }
+  process.exit(runCiPassedGate(needsJson, eventName, sonarZeroIssuesJobRaw, extraJobIds));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
