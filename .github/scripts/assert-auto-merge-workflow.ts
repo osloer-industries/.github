@@ -255,6 +255,13 @@ if (
   fail(REUSABLE, "must pass PR body for Release Please breaking-change detection");
 }
 
+if (!reusable.includes("DEPENDABOT_UPDATED_DEPENDENCIES_JSON")) {
+  fail(
+    REUSABLE,
+    "must pass dependabot updated-dependencies-json for grouped Dependabot eligibility",
+  );
+}
+
 if (!reusable.includes("release-please-version-gate.ts")) {
   fail(REUSABLE, "must sparse-checkout release-please-version-gate.ts");
 }
