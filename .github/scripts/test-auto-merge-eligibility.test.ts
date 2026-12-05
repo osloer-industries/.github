@@ -122,6 +122,24 @@ void test("evaluateDependabotUpdateEligibility rejects empty or malformed JSON",
   assert.equal(parseDependabotUpdatedDependenciesJson("[]")?.length, 0);
 });
 
+void test("parseDependabotUpdatedDependenciesJson rejects wrongly typed dependency fields", () => {
+  assert.equal(parseDependabotUpdatedDependenciesJson('[{"dependencyName":123}]'), null);
+  assert.equal(parseDependabotUpdatedDependenciesJson('[{"updateType":1}]'), null);
+  assert.equal(
+    evaluateDependabotUpdateEligibility("", "dev-dependencies", '[{"dependencyName":123}]')
+      .eligible,
+    false,
+  );
+  assert.equal(
+    evaluateDependabotUpdateEligibility(
+      "",
+      "dev-dependencies",
+      '[{"dependencyName":"pkg","updateType":99}]',
+    ).eligible,
+    false,
+  );
+});
+
 void test("release PR filename allowlist", () => {
   assert.equal(releasePrFilenameAllowed("CHANGELOG.md"), true);
   assert.equal(releasePrFilenameAllowed("packages/foo/CHANGELOG.md"), true);

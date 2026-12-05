@@ -66,10 +66,28 @@ export type DependabotEligibilityResult =
   | { eligible: true }
   | { eligible: false; reason: string };
 
+function readDependabotJsonField(value: object, key: string): unknown {
+  if (!Object.hasOwn(value, key)) {
+    return undefined;
+  }
+  return Reflect.get(value, key);
+}
+
 function isDependabotUpdatedDependencyLike(
   value: unknown,
 ): value is DependabotUpdatedDependencyLike {
-  return typeof value === "object" && value !== null;
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const dependencyName = readDependabotJsonField(value, "dependencyName");
+  if (dependencyName !== undefined && typeof dependencyName !== "string") {
+    return false;
+  }
+  const updateType = readDependabotJsonField(value, "updateType");
+  if (updateType !== undefined && updateType !== null && typeof updateType !== "string") {
+    return false;
+  }
+  return true;
 }
 
 export function parseDependabotUpdatedDependenciesJson(
@@ -98,8 +116,14 @@ export function parseDependabotUpdatedDependenciesJson(
 }
 
 function dependabotDependencyLabel(dep: DependabotUpdatedDependencyLike): string {
-  const name = (dep.dependencyName ?? "").trim();
-  return name.length > 0 ? name : "(unknown dependency)";
+  const raw = dep.dependencyName;
+  if (typeof raw === "string") {
+    const name = raw.trim();
+    if (name.length > 0) {
+      return name;
+    }
+  }
+  return "(unknown dependency)";
 }
 
 function normalizeDependabotUpdateType(updateType: string | null | undefined): string {
