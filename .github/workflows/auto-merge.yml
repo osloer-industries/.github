@@ -136,6 +136,7 @@ jobs:
           ALLOW_HUMAN_PRS: ${{ inputs.allow-human-prs != false }}
           DEPENDABOT_UPDATE_TYPE: ${{ steps.dependabot.outputs.update-type || steps.dependabot-preflight.outputs.update-type }}
           DEPENDABOT_DEPENDENCY_GROUP: ${{ steps.dependabot.outputs.dependency-group || steps.dependabot-preflight.outputs.dependency-group }}
+          DEPENDABOT_UPDATED_DEPENDENCIES_JSON: ${{ steps.dependabot.outputs.updated-dependencies-json }}
           PR_BODY: ${{ steps.pr-context.outputs.pr_body }}
         run: node reusables/.github/scripts/auto-merge.ts
       - name: Mint osloer-reviewer installation token
@@ -170,5 +171,6 @@ jobs:
           ALLOW_HUMAN_PRS: ${{ inputs.allow-human-prs != false }}
           DEPENDABOT_UPDATE_TYPE: ${{ steps.dependabot.outputs.update-type || steps.dependabot-preflight.outputs.update-type }}
           DEPENDABOT_DEPENDENCY_GROUP: ${{ steps.dependabot.outputs.dependency-group || steps.dependabot-preflight.outputs.dependency-group }}
+          DEPENDABOT_UPDATED_DEPENDENCIES_JSON: ${{ steps.dependabot.outputs.updated-dependencies-json }}
           PR_BODY: ${{ steps.pr-context.outputs.pr_body }}
         run: node reusables/.github/scripts/auto-merge.ts

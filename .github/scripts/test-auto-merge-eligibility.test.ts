@@ -3,8 +3,11 @@ import { test } from "node:test";
 import {
   DEPENDABOT_LOGIN,
   RELEASE_BOT_LOGIN,
+  dependabotGroupedUpdatesEligible,
   dependabotUpdateEligible,
+  evaluateDependabotUpdateEligibility,
   isTrustedHumanAuthor,
+  parseDependabotUpdatedDependenciesJson,
   patchTouchesOnlyVersionField,
   releasePrFilesEligible,
   releasePrFilenameAllowed,
@@ -29,6 +32,7 @@ function baseCfg(overrides: Partial<AutoMergeEnv> = {}): AutoMergeEnv {
     repository: "osloer-industries/example",
     dependabotUpdateType: "version-update:semver-patch",
     dependabotDependencyGroup: "",
+    dependabotUpdatedDependenciesJson: "",
     prBody: "",
     token: "token",
     checksReadToken: "checks-token",
@@ -42,6 +46,80 @@ void test("dependabot update type eligibility", () => {
   assert.equal(dependabotUpdateEligible("version-update:semver-major", ""), false);
   assert.equal(dependabotUpdateEligible("version-update:semver-major", "osloer-reusables"), false);
   assert.equal(dependabotUpdateEligible("", "dev-dependencies"), false);
+});
+
+void test("evaluateDependabotUpdateEligibility single patch and minor", () => {
+  assert.deepEqual(
+    evaluateDependabotUpdateEligibility("version-update:semver-patch", "", ""),
+    { eligible: true },
+  );
+  assert.deepEqual(
+    evaluateDependabotUpdateEligibility("version-update:semver-minor", "", ""),
+    { eligible: true },
+  );
+});
+
+void test("evaluateDependabotUpdateEligibility rejects single major", () => {
+  const major = evaluateDependabotUpdateEligibility("version-update:semver-major", "", "");
+  assert.equal(major.eligible, false);
+  if (major.eligible) {
+    assert.fail("expected major to be ineligible");
+  }
+  assert.match(major.reason, /semver-major/);
+});
+
+void test("evaluateDependabotUpdateEligibility grouped patch and minor", () => {
+  const json = JSON.stringify([
+    { dependencyName: "@fast-check/vitest", updateType: "version-update:semver-minor" },
+    { dependencyName: "lodash", updateType: "version-update:semver-patch" },
+  ]);
+  assert.deepEqual(
+    evaluateDependabotUpdateEligibility("", "dev-dependencies", json),
+    { eligible: true },
+  );
+});
+
+void test("evaluateDependabotUpdateEligibility grouped major rejected", () => {
+  const json = JSON.stringify([
+    { dependencyName: "lodash", updateType: "version-update:semver-patch" },
+    { dependencyName: "express", updateType: "version-update:semver-major" },
+  ]);
+  const result = evaluateDependabotUpdateEligibility("", "dev-dependencies", json);
+  assert.equal(result.eligible, false);
+  if (result.eligible) {
+    assert.fail("expected group with major to be ineligible");
+  }
+  assert.match(result.reason, /express/);
+  assert.match(result.reason, /semver-major/);
+});
+
+void test("evaluateDependabotUpdateEligibility rejects empty or malformed JSON", () => {
+  assert.equal(
+    evaluateDependabotUpdateEligibility("", "dev-dependencies", "").eligible,
+    false,
+  );
+  assert.equal(
+    evaluateDependabotUpdateEligibility("", "dev-dependencies", "not-json").eligible,
+    false,
+  );
+  assert.equal(
+    evaluateDependabotUpdateEligibility("", "dev-dependencies", "{}").eligible,
+    false,
+  );
+  const emptyArray = dependabotGroupedUpdatesEligible([]);
+  assert.equal(emptyArray.eligible, false);
+  const unknownType = dependabotGroupedUpdatesEligible([
+    { dependencyName: "weird-pkg", updateType: "version-update:semver-unknown" },
+  ]);
+  assert.equal(unknownType.eligible, false);
+  if (!unknownType.eligible) {
+    assert.match(unknownType.reason, /weird-pkg/);
+  }
+  const missingType = dependabotGroupedUpdatesEligible([
+    { dependencyName: "null-type-pkg", updateType: null },
+  ]);
+  assert.equal(missingType.eligible, false);
+  assert.equal(parseDependabotUpdatedDependenciesJson("[]")?.length, 0);
 });
 
 void test("release PR filename allowlist", () => {
@@ -67,6 +145,22 @@ void test("releasePrFilesEligible", () => {
     true,
   );
   assert.equal(releasePrFilesEligible([{ filename: "src/index.ts" }]), false);
+});
+
+void test("evaluateEligibility grouped dependabot via JSON when update-type empty", () => {
+  const json = JSON.stringify([
+    { dependencyName: "pkg-a", updateType: "version-update:semver-patch" },
+  ]);
+  assert.equal(
+    evaluateEligibility(
+      baseCfg({
+        dependabotUpdateType: "",
+        dependabotDependencyGroup: "dev-dependencies",
+        dependabotUpdatedDependenciesJson: json,
+      }),
+    ).eligible,
+    true,
+  );
 });
 
 void test("evaluateEligibility for authors", () => {
