@@ -64,6 +64,7 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Consumer repositories under **osloer-industries** should embed the block from `.github/agents-org-workflow-block.md`
   at their reusables pin (marker version must match the pin’s block file).
 - TypeScript under `.github/scripts/**` is type-checked and linted via `.github/package.json` (`npm run check` in CI).
+- Module graph rules for `npm run lint:deps` live in `.github/.dependency-cruiser.ts` (auto-discovered by dependency-cruiser and `scripts/lint-deps.ts`).
 - Unit tests use **`node --test`** on Node 24; use **`--experimental-strip-types`** only where already used in this
   repository.
 - Do not edit org rulesets, repository settings, or consumer repos from this repository unless explicitly asked.

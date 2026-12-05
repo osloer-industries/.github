@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -6,8 +5,8 @@ import { cruise } from "dependency-cruiser";
 import type { ICruiseOptions, IConfiguration } from "dependency-cruiser";
 
 const toolingRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const depcruiseConfig = join(toolingRoot, ".dependency-cruiser.cjs");
-const requireFromTooling = createRequire(join(toolingRoot, "package.json"));
+export const depcruiseConfigFileName = ".dependency-cruiser.ts";
+const depcruiseConfig = join(toolingRoot, depcruiseConfigFileName);
 
 const defaultCruiseRoots = ["scripts", "actions"] as const;
 
@@ -29,11 +28,15 @@ function isDepcruiseConfiguration(value: unknown): value is IConfiguration {
   return isRecord(value) && Array.isArray(value.forbidden);
 }
 
-function loadDepcruiseConfiguration(): IConfiguration {
+async function loadDepcruiseConfiguration(): Promise<IConfiguration> {
   if (!existsSync(depcruiseConfig)) {
     throw new Error(`Missing dependency-cruiser config at ${depcruiseConfig}`);
   }
-  const loaded: unknown = requireFromTooling(depcruiseConfig);
+  const configModule: unknown = await import(pathToFileURL(depcruiseConfig).href);
+  if (!isRecord(configModule) || !("default" in configModule)) {
+    throw new Error("dependency-cruiser config must default-export rule set.");
+  }
+  const loaded: unknown = configModule.default;
   if (!isDepcruiseConfiguration(loaded)) {
     throw new Error("dependency-cruiser config must export forbidden rules.");
   }
@@ -84,7 +87,7 @@ async function runDepcruiseJson(cruiseRoots: readonly string[]): Promise<{
   stdout: string;
   stderr: string;
 }> {
-  const configuration = loadDepcruiseConfiguration();
+  const configuration = await loadDepcruiseConfiguration();
   const reporter = await cruise([...cruiseRoots], buildCruiseOptions(configuration, "json"));
   return {
     status: reporter.exitCode,
@@ -94,7 +97,7 @@ async function runDepcruiseJson(cruiseRoots: readonly string[]): Promise<{
 }
 
 async function runDepcruiseErr(cruiseRoots: readonly string[]): Promise<number> {
-  const configuration = loadDepcruiseConfiguration();
+  const configuration = await loadDepcruiseConfiguration();
   const reporter = await cruise([...cruiseRoots], buildCruiseOptions(configuration, "err"));
   if (typeof reporter.output === "string") {
     process.stdout.write(reporter.output);

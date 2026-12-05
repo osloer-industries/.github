@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -155,6 +155,11 @@ for (const [label, source, fileName, ruleId] of oxlintCanaryCases) {
     }
   });
 }
+
+void test("auto-discovers the TypeScript dependency-cruiser config under .github", () => {
+  assert.equal(existsSync(join(toolingRoot, ".dependency-cruiser.ts")), true);
+  assert.equal(existsSync(join(toolingRoot, ".dependency-cruiser.cjs")), false);
+});
 
 void test("allows as const and satisfies under the blanket assertion ban", () => {
   const { filePath, cleanup } = writeTempOxlintSource(

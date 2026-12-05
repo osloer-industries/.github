@@ -1,5 +1,7 @@
 // Module graph gate for org CI scripts (TypeScript >=7.1 native parser).
-module.exports = {
+import type { IConfiguration } from "dependency-cruiser";
+
+const config: IConfiguration = {
   forbidden: [
     {
       name: "no-circular",
@@ -33,3 +35,5 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
   },
 };
+
+export default config;
