@@ -133,18 +133,32 @@ export function dependabotCommitsTrustworthy(
 
 const UPDATE_TYPE_PREFIX = "version-update:semver-";
 const DEPENDENCY_GROUP_PREFIX = "dependency-group:";
+const UPDATE_TYPE_LABEL_PREFIX = "update-type:";
 
 export type DependabotSemverLevel = "patch" | "minor" | "major";
+
+function semverLevelFromUpdateTypeToken(token: string): DependabotSemverLevel | null {
+  const normalized = token.trim().toLowerCase();
+  if (!normalized.startsWith(UPDATE_TYPE_PREFIX)) {
+    return null;
+  }
+  const level = normalized.slice(UPDATE_TYPE_PREFIX.length).trim();
+  if (level === "patch" || level === "minor" || level === "major") {
+    return level;
+  }
+  return null;
+}
 
 export function semverLevelsInMessage(message: string): Set<DependabotSemverLevel> {
   const levels = new Set<DependabotSemverLevel>();
   for (const line of message.split("\n")) {
     const trimmed = line.trim();
-    if (!trimmed.startsWith(UPDATE_TYPE_PREFIX)) {
-      continue;
+    let updateTypeLine = trimmed;
+    if (trimmed.toLowerCase().startsWith(UPDATE_TYPE_LABEL_PREFIX)) {
+      updateTypeLine = trimmed.slice(UPDATE_TYPE_LABEL_PREFIX.length).trim();
     }
-    const level = trimmed.slice(UPDATE_TYPE_PREFIX.length).trim().toLowerCase();
-    if (level === "patch" || level === "minor" || level === "major") {
+    const level = semverLevelFromUpdateTypeToken(updateTypeLine);
+    if (level !== null) {
       levels.add(level);
     }
   }
@@ -182,9 +196,17 @@ function dependabotMetadataFromLine(line: string): {
   dependencyGroup: string;
 } {
   const trimmed = line.trim();
+  let updateTypeLine = trimmed;
+  if (trimmed.toLowerCase().startsWith(UPDATE_TYPE_LABEL_PREFIX)) {
+    updateTypeLine = trimmed.slice(UPDATE_TYPE_LABEL_PREFIX.length).trim();
+  }
+  const level = semverLevelFromUpdateTypeToken(updateTypeLine);
+  if (level !== null) {
+    return { updateType: `version-update:semver-${level}`, dependencyGroup: "" };
+  }
   if (trimmed.startsWith(UPDATE_TYPE_PREFIX)) {
-    const level = trimmed.slice(UPDATE_TYPE_PREFIX.length).trim().toLowerCase();
-    if (level === "patch" || level === "minor" || level === "major") {
+    const directLevel = trimmed.slice(UPDATE_TYPE_PREFIX.length).trim().toLowerCase();
+    if (directLevel === "patch" || directLevel === "minor" || directLevel === "major") {
       return { updateType: trimmed, dependencyGroup: "" };
     }
   }

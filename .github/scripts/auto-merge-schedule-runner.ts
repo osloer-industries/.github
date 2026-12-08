@@ -24,6 +24,7 @@ import {
   runAutoMerge,
   type AutoMergeEnv,
 } from "./auto-merge.ts";
+import { flattenJsonArrayPagesFromSlurp } from "./gh-api-paginate.ts";
 import { isRecord } from "./json-guards.ts";
 
 function parseBool(value: string | undefined, name: string): boolean {
@@ -91,13 +92,9 @@ function parseGithubPullRequestStub(value: unknown): GithubPullRequestLike | nul
   };
 }
 
-function parseOpenPullRequests(stdout: string): PullRequestEventFields[] {
-  const parsed: unknown = JSON.parse(stdout);
-  if (!Array.isArray(parsed)) {
-    throw new TypeError("expected array");
-  }
+export function parseOpenPullRequestEntries(entries: readonly unknown[]): PullRequestEventFields[] {
   const fields: PullRequestEventFields[] = [];
-  for (const entry of parsed) {
+  for (const entry of entries) {
     const stub = parseGithubPullRequestStub(entry);
     if (stub === null) {
       continue;
@@ -110,12 +107,27 @@ function parseOpenPullRequests(stdout: string): PullRequestEventFields[] {
   return fields;
 }
 
+function parseOpenPullRequestsFromSlurp(stdout: string): PullRequestEventFields[] {
+  return parseOpenPullRequestEntries(flattenJsonArrayPagesFromSlurp(stdout));
+}
+
 export function listOpenPullRequests(
   repository: string,
   token: string,
 ): PullRequestEventFields[] {
   const result = gh(
-    ["api", `repos/${repository}/pulls`, "--paginate", "-f", "state=open", "-f", "per_page=100"],
+    [
+      "api",
+      `repos/${repository}/pulls`,
+      "--method",
+      "GET",
+      "--paginate",
+      "--slurp",
+      "-f",
+      "state=open",
+      "-f",
+      "per_page=100",
+    ],
     token,
     repository,
   );
@@ -125,7 +137,7 @@ export function listOpenPullRequests(
     throw new Error("Failed to list open pull requests");
   }
   try {
-    return parseOpenPullRequests(result.stdout);
+    return parseOpenPullRequestsFromSlurp(result.stdout);
   } catch {
     console.error("::error::Failed to parse open pull requests JSON from gh api.");
     process.exit(1);
@@ -133,13 +145,9 @@ export function listOpenPullRequests(
   }
 }
 
-function parsePullRequestCommits(stdout: string): PullRequestCommitLike[] {
-  const parsed: unknown = JSON.parse(stdout);
-  if (!Array.isArray(parsed)) {
-    throw new TypeError("expected array");
-  }
+function parsePullRequestCommitEntries(entries: readonly unknown[]): PullRequestCommitLike[] {
   const commits: PullRequestCommitLike[] = [];
-  for (const entry of parsed) {
+  for (const entry of entries) {
     if (isPullRequestCommitLike(entry)) {
       commits.push(entry);
     }
@@ -147,29 +155,38 @@ function parsePullRequestCommits(stdout: string): PullRequestCommitLike[] {
   return commits;
 }
 
+function parsePullRequestCommitsFromSlurp(stdout: string): PullRequestCommitLike[] {
+  return parsePullRequestCommitEntries(flattenJsonArrayPagesFromSlurp(stdout));
+}
+
 function loadDependabotCommits(
   repository: string,
   prNumber: number,
   token: string,
-): PullRequestCommitLike[] {
+): PullRequestCommitLike[] | null {
   const result = gh(
-    ["api", `repos/${repository}/pulls/${prNumber}/commits`, "--paginate"],
+    [
+      "api",
+      `repos/${repository}/pulls/${prNumber}/commits`,
+      "--method",
+      "GET",
+      "--paginate",
+      "--slurp",
+    ],
     token,
     repository,
   );
   if (!result.ok) {
-    console.error(
-      `::error::Failed to list commits for pull request #${prNumber}: ${result.stderr.trim()}`,
+    console.log(
+      `Skipping auto-merge metadata for #${prNumber}: failed to list commits (${result.stderr.trim()}).`,
     );
-    process.exit(1);
-    throw new Error("Failed to list pull request commits");
+    return null;
   }
   try {
-    return parsePullRequestCommits(result.stdout);
+    return parsePullRequestCommitsFromSlurp(result.stdout);
   } catch {
-    console.error("::error::Failed to parse pull request commits JSON.");
-    process.exit(1);
-    throw new Error("Failed to parse pull request commits JSON");
+    console.log(`Skipping auto-merge metadata for #${prNumber}: failed to parse commit JSON.`);
+    return null;
   }
 }
 
@@ -179,6 +196,9 @@ function dependabotMetadata(
   checksToken: string,
 ): { updateType: string; dependencyGroup: string } {
   const commits = loadDependabotCommits(repository, prNumber, checksToken);
+  if (commits === null) {
+    return { updateType: "", dependencyGroup: "" };
+  }
   const decision = assessDependabotPullRequest(commits);
   if (!decision.proceed) {
     console.log(
@@ -281,6 +301,7 @@ export function runAutoMergeSchedule(deps: {
         dependabotUpdateType,
         dependabotDependencyGroup,
         prBody: pr.body,
+        continueOnGhError: true,
       },
       appToken,
       checksToken,

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { PullRequestEventFields } from "./auto-merge-event-context.ts";
 import {
   autoMergeEnvForPullRequest,
+  parseOpenPullRequestEntries,
   runAutoMergeSchedule,
 } from "./auto-merge-schedule-runner.ts";
 
@@ -49,6 +50,27 @@ void test("runAutoMergeSchedule skips when ci-passed is not required", () => {
     contextsForRepo: () => [],
   });
   assert.equal(listed, false);
+});
+
+void test("parseOpenPullRequestEntries ignores drafts and invalid rows", () => {
+  const fields = parseOpenPullRequestEntries([
+    {
+      number: 1,
+      draft: false,
+      body: "",
+      user: { login: "dependabot[bot]" },
+      head: { ref: "dependabot/x", sha: "abc" },
+    },
+    {
+      number: 2,
+      draft: true,
+      body: "",
+      user: { login: "dependabot[bot]" },
+      head: { ref: "dependabot/y", sha: "def" },
+    },
+  ]);
+  assert.equal(fields.length, 1);
+  assert.equal(fields[0]?.number, 1);
 });
 
 void test("runAutoMergeSchedule calls listOpen when preflight passes", () => {
