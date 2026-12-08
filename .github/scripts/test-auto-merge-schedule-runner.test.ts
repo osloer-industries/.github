@@ -4,6 +4,7 @@ import type { PullRequestEventFields } from "./auto-merge-event-context.ts";
 import {
   autoMergeEnvForPullRequest,
   parseOpenPullRequestEntries,
+  parseOpenPullRequestsFromSlurp,
   runAutoMergeSchedule,
 } from "./auto-merge-schedule-runner.ts";
 
@@ -71,6 +72,70 @@ void test("parseOpenPullRequestEntries ignores drafts and invalid rows", () => {
   ]);
   assert.equal(fields.length, 1);
   assert.equal(fields[0]?.number, 1);
+});
+
+void test("parseOpenPullRequestsFromSlurp flattens multi-page slurp output", () => {
+  const stdout = JSON.stringify([
+    [
+      {
+        number: 10,
+        draft: false,
+        body: "",
+        user: { login: "dependabot[bot]" },
+        head: { ref: "dependabot/a", sha: "aaa" },
+      },
+    ],
+    [
+      {
+        number: 11,
+        draft: false,
+        body: "",
+        user: { login: "dependabot[bot]" },
+        head: { ref: "dependabot/b", sha: "bbb" },
+      },
+    ],
+  ]);
+  const fields = parseOpenPullRequestsFromSlurp(stdout);
+  assert.equal(fields.length, 2);
+  assert.deepEqual(fields.map((pr) => pr.number), [10, 11]);
+});
+
+void test("runAutoMergeSchedule processes every PR when runMerge is injected", () => {
+  const merged: number[] = [];
+  process.env.GITHUB_APP_TOKEN = "app-token";
+  process.env.GITHUB_TOKEN = "read-token";
+  process.env.GITHUB_REPOSITORY = "osloer-industries/demo";
+  process.env.ALLOW_DEPENDABOT = "false";
+  process.env.ALLOW_RELEASE_PRS = "false";
+  process.env.ALLOW_HUMAN_PRS = "false";
+  process.env.MERGE_METHOD = "squash";
+
+  runAutoMergeSchedule({
+    listOpen: () => [
+      {
+        number: 1,
+        draft: false,
+        body: "",
+        authorLogin: "user-a",
+        headRef: "feature/a",
+        headSha: "sha1",
+      },
+      {
+        number: 2,
+        draft: false,
+        body: "",
+        authorLogin: "user-b",
+        headRef: "feature/b",
+        headSha: "sha2",
+      },
+    ],
+    ciPassedRequired: () => true,
+    contextsForRepo: () => ["ci-passed"],
+    runMerge: (cfg) => {
+      merged.push(cfg.prNumber);
+    },
+  });
+  assert.deepEqual(merged, [1, 2]);
 });
 
 void test("runAutoMergeSchedule calls listOpen when preflight passes", () => {
