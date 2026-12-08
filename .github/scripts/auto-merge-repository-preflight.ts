@@ -325,7 +325,7 @@ export function mainWithDeps(deps: {
   console.log("ci-passed is required on the default branch; auto-merge may proceed.");
 }
 
-function defaultFetchRepoMeta(
+export function defaultFetchRepoMeta(
   token: string,
   repository: string,
 ): { ok: boolean; defaultBranch: string } {
@@ -346,7 +346,7 @@ function defaultFetchRepoMeta(
   }
 }
 
-function defaultFetchContexts(
+export function defaultFetchContexts(
   token: string,
   owner: string,
   repo: string,
@@ -355,6 +355,20 @@ function defaultFetchContexts(
   const fromRulesets = loadRulesetContexts(token, owner, repo);
   const fromProtection = loadBranchProtectionContexts(token, owner, repo, defaultBranch);
   return [...fromRulesets, ...fromProtection];
+}
+
+export function fetchDefaultBranchStatusContexts(
+  token: string,
+  repository: string,
+): string[] {
+  const meta = defaultFetchRepoMeta(token, repository);
+  if (!meta.ok) {
+    return [];
+  }
+  const parts = repository.split("/");
+  const owner = parts[0] ?? "";
+  const repo = parts[1] ?? "";
+  return defaultFetchContexts(token, owner, repo, meta.defaultBranch);
 }
 
 function main(): void {

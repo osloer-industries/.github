@@ -10,6 +10,10 @@ on:
         description: PEM private key for the release GitHub App (paired with release-app-id input)
         required: false
     inputs:
+      reviewer-environment:
+        description: GitHub Environment that holds RELEASE_APP_PRIVATE_KEY (deployment branches main only)
+        type: string
+        default: osloer-reviewer
       config-file:
         description: Release Please config path in the caller repository
         type: string
@@ -49,6 +53,7 @@ jobs:
     name: Prepare or publish release
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes || 10 }}
+    environment: ${{ inputs.reviewer-environment || 'osloer-reviewer' }}
     permissions:
       contents: read
     steps:
