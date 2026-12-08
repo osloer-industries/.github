@@ -75,6 +75,17 @@ dependency-group: dev-dependencies`;
   });
 });
 
+void test("parseDependabotCommitMetadata reads update-type label lines", () => {
+  const message = `Bump lodash
+
+update-type: version-update:semver-patch
+dependency-group: dev-dependencies`;
+  assert.deepEqual(parseDependabotCommitMetadata(message), {
+    updateType: "version-update:semver-patch",
+    dependencyGroup: "dev-dependencies",
+  });
+});
+
 void test("semverLevelsInMessage detects grouped majors", () => {
   const message = `Bump deps
 

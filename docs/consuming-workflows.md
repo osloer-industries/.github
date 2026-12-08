@@ -531,7 +531,7 @@ Approves and enables **auto-merge** (`gh pr merge --auto` only — merges comple
 2. **Rulesets / branch protection:** require the **`ci-passed`** check on the default branch (only that aggregate check).
 3. **Variables / environment:** `vars.OSLOER_RELEASE_APP_ID` and GitHub Environment **`osloer-reviewer`** with secret `RELEASE_APP_PRIVATE_KEY` (PEM, deployment branches **main** only). Release Please uses the same environment on [`release-please.yml`](.github/workflows/release-please.yml).
 
-**Thin caller (optional):** consumer repos may rely on the reusable’s built-in `schedule`, or add a local wrapper that only calls `workflow_call` from `schedule` / `workflow_dispatch` on `main` (never from `pull_request`):
+**Thin caller (required for consumers):** the reusable’s built-in `schedule` runs only in `osloer-industries/.github`. Consumer repos must add a local wrapper that calls `workflow_call` from `schedule` / `workflow_dispatch` on `main` (never from `pull_request`):
 
 ```yaml
 name: Auto-merge
