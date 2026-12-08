@@ -62,3 +62,9 @@ void test("check-runs listing uses gh api --paginate --slurp", () => {
   const source = readFileSync(new URL("./auto-merge.ts", import.meta.url), "utf8");
   assert.match(source, /check-runs[\s\S]*--paginate[\s\S]*--slurp/);
 });
+
+void test("open pull request listing uses GET with paginate and slurp", () => {
+  const source = readFileSync(new URL("./auto-merge-schedule-runner.ts", import.meta.url), "utf8");
+  assert.match(source, /repos\/\$\{repository\}\/pulls[\s\S]*--method[\s\S]*GET[\s\S]*--paginate[\s\S]*--slurp/);
+  assert.match(source, /continueOnGhError:\s*true/);
+});

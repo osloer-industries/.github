@@ -107,7 +107,7 @@ export function parseOpenPullRequestEntries(entries: readonly unknown[]): PullRe
   return fields;
 }
 
-function parseOpenPullRequestsFromSlurp(stdout: string): PullRequestEventFields[] {
+export function parseOpenPullRequestsFromSlurp(stdout: string): PullRequestEventFields[] {
   return parseOpenPullRequestEntries(flattenJsonArrayPagesFromSlurp(stdout));
 }
 
@@ -224,10 +224,58 @@ export function autoMergeEnvForPullRequest(
   };
 }
 
+function runAutoMergeForScheduledPullRequest(
+  pr: PullRequestEventFields,
+  options: {
+    allowDependabot: boolean;
+    allowReleasePrs: boolean;
+    allowHumanPrs: boolean;
+    mergeMethod: string;
+    repository: string;
+    appToken: string;
+    checksToken: string;
+    runMerge: (cfg: AutoMergeEnv) => void;
+  },
+): void {
+  console.log(`--- pull request #${pr.number} (${pr.authorLogin}) ---`);
+  let dependabotUpdateType = "";
+  let dependabotDependencyGroup = "";
+  if (
+    options.allowDependabot &&
+    pr.authorLogin.toLowerCase() === DEPENDABOT_LOGIN.toLowerCase()
+  ) {
+    const meta = dependabotMetadata(options.repository, pr.number, options.checksToken);
+    dependabotUpdateType = meta.updateType;
+    dependabotDependencyGroup = meta.dependencyGroup;
+  }
+
+  const cfg = autoMergeEnvForPullRequest(
+    {
+      allowDependabot: options.allowDependabot,
+      allowReleasePrs: options.allowReleasePrs,
+      allowHumanPrs: options.allowHumanPrs,
+      authorLogin: pr.authorLogin,
+      headRef: pr.headRef,
+      headSha: pr.headSha,
+      mergeMethod: options.mergeMethod,
+      prNumber: pr.number,
+      repository: options.repository,
+      dependabotUpdateType,
+      dependabotDependencyGroup,
+      prBody: pr.body,
+      continueOnGhError: true,
+    },
+    options.appToken,
+    options.checksToken,
+  );
+  options.runMerge(cfg);
+}
+
 export function runAutoMergeSchedule(deps: {
   listOpen: (repository: string, token: string) => PullRequestEventFields[];
   ciPassedRequired: (contexts: string[]) => boolean;
   contextsForRepo: (token: string, repository: string) => string[];
+  runMerge?: (cfg: AutoMergeEnv) => void;
 }): void {
   const appToken = (process.env.GITHUB_APP_TOKEN ?? "").trim();
   const checksToken = (process.env.GITHUB_CHECKS_READ_TOKEN ?? process.env.GITHUB_TOKEN ?? "").trim();
@@ -274,39 +322,18 @@ export function runAutoMergeSchedule(deps: {
 
   console.log(`Evaluating ${pullRequests.length} open pull request(s) for auto-merge.`);
 
+  const runMerge = deps.runMerge ?? runAutoMerge;
   for (const pr of pullRequests) {
-    console.log(`--- pull request #${pr.number} (${pr.authorLogin}) ---`);
-    let dependabotUpdateType = "";
-    let dependabotDependencyGroup = "";
-    if (
-      allowDependabot &&
-      pr.authorLogin.toLowerCase() === DEPENDABOT_LOGIN.toLowerCase()
-    ) {
-      const meta = dependabotMetadata(repository, pr.number, checksToken);
-      dependabotUpdateType = meta.updateType;
-      dependabotDependencyGroup = meta.dependencyGroup;
-    }
-
-    const cfg = autoMergeEnvForPullRequest(
-      {
-        allowDependabot,
-        allowReleasePrs,
-        allowHumanPrs,
-        authorLogin: pr.authorLogin,
-        headRef: pr.headRef,
-        headSha: pr.headSha,
-        mergeMethod,
-        prNumber: pr.number,
-        repository,
-        dependabotUpdateType,
-        dependabotDependencyGroup,
-        prBody: pr.body,
-        continueOnGhError: true,
-      },
+    runAutoMergeForScheduledPullRequest(pr, {
+      allowDependabot,
+      allowReleasePrs,
+      allowHumanPrs,
+      mergeMethod,
+      repository,
       appToken,
       checksToken,
-    );
-    runAutoMerge(cfg);
+      runMerge,
+    });
   }
 }
 
