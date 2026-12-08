@@ -21,7 +21,7 @@ export interface PullRequestCommitLike {
   committer?: { login?: string | null };
 }
 
-function isPullRequestCommitLike(value: unknown): value is PullRequestCommitLike {
+export function isPullRequestCommitLike(value: unknown): value is PullRequestCommitLike {
   if (!isRecord(value)) {
     return false;
   }

@@ -104,7 +104,7 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Stable default check name: job **`Auto-merge`**.
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`Auto-merge unit tests`).
 - Uses `gh pr merge --auto` only (never direct merge). Caller must use `pull_request`, not `pull_request_target`.
-- Dependabot PRs need `RELEASE_APP_PRIVATE_KEY` as a Dependabot secret when the workflow runs on Dependabot branches.
+- `RELEASE_APP_PRIVATE_KEY` lives only in GitHub Environment **`osloer-reviewer`** (deployment branches `main` only) on auto-merge and release-please jobs — not in repository, org, or Dependabot secrets (see ADR 0013 / fleet issue typescript-node-template#204).
 - Release Please: gate in `.github/scripts/release-please-version-gate.ts` (manifest patch/minor only; no breaking
   markers; major bumps → label `release:major-hold` for manual merge — majors never auto-merge).
 - Org rulesets should require only **`ci-passed`**; auto-merge completes once that check (and any other required checks)

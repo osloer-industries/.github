@@ -63,7 +63,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `mutation-changed.yml` | Mutation (override with `job-name`) | `pull_request`, `push` to default branch, `merge_group` (`checks_requested`) on the caller CI workflow |
 | `node-setup-smoke.yml` | Setup smoke (matrix) | `pull_request`, `push` to default branch |
 | `workflow-security.yml` | Workflow security (actionlint + zizmor) | `pull_request`, `push` to default branch |
-| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `pull_request`, `pull_request_review` (submitted), `repository_dispatch` (`auto-merge-ci-passed`) |
+| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `schedule` (every 10 minutes), `workflow_dispatch`, `workflow_call` |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
 
@@ -140,7 +140,7 @@ jobs:
 
 Omit `package-manager` (or set `npm`) to keep existing npm behavior unchanged.
 
-This repository's [`ci.yml`](.github/workflows/ci.yml) exercise **npm and bun** via mirrored steps aligned with `node-npm-quality.yml` and `node-setup-smoke.yml` on `test-fixtures/package-manager-smoke/{npm,bun}` (`github.sha` substitutes for `job.workflow_sha` when testing the current commit). Same-repo `workflow_call` with `uses: ./…` fails zizmor `self-repository`; `${{ github.sha }}` in `uses:` fails actionlint — so **Sonar zero open issues** is an **inlined** job in `ci.yml`, and **auto-merge** lists `pull_request` on the reusable workflow (no thin caller).
+This repository's [`ci.yml`](.github/workflows/ci.yml) exercise **npm and bun** via mirrored steps aligned with `node-npm-quality.yml` and `node-setup-smoke.yml` on `test-fixtures/package-manager-smoke/{npm,bun}` (`github.sha` substitutes for `job.workflow_sha` when testing the current commit). Same-repo `workflow_call` with `uses: ./…` fails zizmor `self-repository`; `${{ github.sha }}` in `uses:` fails actionlint — so **Sonar zero open issues** is an **inlined** job in `ci.yml`, and **auto-merge** is triggered directly on the reusable workflow via `schedule` / `workflow_dispatch` (no thin caller).
 
 ## Caller examples
 
@@ -307,7 +307,7 @@ jobs:
 
 ### Release Please
 
-**osloer-industries/.github (this repo):** use the osloer-reviewer GitHub App so release PRs run CI (PRs created with `GITHUB_TOKEN` do not, and that path needs the “Allow GitHub Actions to create and approve pull requests” setting). Maintain `vars.OSLOER_RELEASE_APP_ID` and repository secret `RELEASE_APP_PRIVATE_KEY` (PEM for the app). Install the app on the org with **Contents**, **Workflows**, and **Pull requests** read and write. A maintainer merges the Release Please PR when checks are green; the merge tags the release.
+**osloer-industries/.github (this repo):** use the osloer-reviewer GitHub App so release PRs run CI (PRs created with `GITHUB_TOKEN` do not, and that path needs the “Allow GitHub Actions to create and approve pull requests” setting). Maintain `vars.OSLOER_RELEASE_APP_ID` and environment **`osloer-reviewer`** secret `RELEASE_APP_PRIVATE_KEY` (PEM for the app; deployment branches **main** only). Install the app on the org with **Contents**, **Workflows**, and **Pull requests** read and write. A maintainer merges the Release Please PR when checks are green; the merge tags the release.
 
 This repository does not use a `release.yml` caller with `uses: ./…` (that form passes actionlint but fails zizmor `self-repository`; the `$/…` form fails actionlint and is not valid on GitHub today). Like [`workflow-security.yml`](.github/workflows/workflow-security.yml), [`release-please.yml`](.github/workflows/release-please.yml) also lists `push` to `main` and runs the release job in-repo.
 
@@ -514,9 +514,9 @@ Approves and enables **auto-merge** (`gh pr merge --auto` only — merges comple
 
 **Repository safety preflight (required):** before any approval or `gh pr merge --auto`, the workflow verifies that the repository default branch **requires the `ci-passed` status check** (ruleset or branch protection, read with `GITHUB_TOKEN`). If `ci-passed` is not required, the job logs a clear notice and **exits successfully without enabling auto-merge**, because GitHub could merge immediately once auto-merge is turned on.
 
-**Re-evaluate on every synchronize:** eligibility runs on `opened`, `synchronize`, `reopened`, and `ready_for_review`. When a pull request stops being eligible (for example a human push onto a Dependabot branch), the workflow calls `gh pr merge --disable-auto` so a previously enabled auto-merge is cleared.
+**Trusted triggers only (ADR 0013):** the job runs on a **10-minute `schedule`** and **`workflow_dispatch`**, never on `pull_request`, `pull_request_review`, `repository_dispatch`, `workflow_run`, or `pull_request_target`. Each run lists **open** pull requests via the API and applies the same eligibility rules. When a pull request stops being eligible, the workflow calls `gh pr merge --disable-auto`. Expect up to ~10–15 minutes of latency after `ci-passed` turns green or reviews land.
 
-**Re-run when review or CI lands:** the reusable also listens for `pull_request_review` (`submitted`, only `APPROVED` reviews start a run) and **`repository_dispatch`** (`auto-merge-ci-passed` with `client_payload.pull_request_number`). Trusted-human PRs get a second chance after **osloer-reviewer** approves or **`ci-passed`** turns green. Do **not** use `workflow_run` (zizmor `dangerous-triggers`); instead add a final **`ci-passed`** job step that dispatches `auto-merge-ci-passed`, or a **`workflow_call`** job that `needs: ci-passed` and invokes this reusable (see examples below).
+**`RELEASE_APP_PRIVATE_KEY`:** the auto-merge job declares **`environment: osloer-reviewer`** (override with workflow_call input `reviewer-environment`). Store the PEM only in that environment (deployment branches **main** only). Do **not** keep a repository, organization, or Dependabot copy of the key — same-repo `pull_request` runs must see length **0** for `secrets.RELEASE_APP_PRIVATE_KEY`.
 
 **Eligibility (skipped cleanly when not met):**
 
@@ -529,20 +529,17 @@ Approves and enables **auto-merge** (`gh pr merge --auto` only — merges comple
 
 1. **Settings → General → Pull Requests:** enable **Allow auto-merge** and **Allow squash merging**; disable merge commits and rebase merging unless the repo has a documented exception (consumers should use **`merge-method: squash`**).
 2. **Rulesets / branch protection:** require the **`ci-passed`** check on the default branch (only that aggregate check).
-3. **Variables / secrets:** `vars.OSLOER_RELEASE_APP_ID` and secret `RELEASE_APP_PRIVATE_KEY` (PEM). Add the same secret as a **Dependabot secret** so workflows on `dependabot/*` can mint the installation token.
+3. **Variables / environment:** `vars.OSLOER_RELEASE_APP_ID` and GitHub Environment **`osloer-reviewer`** with secret `RELEASE_APP_PRIVATE_KEY` (PEM, deployment branches **main** only). Release Please uses the same environment on [`release-please.yml`](.github/workflows/release-please.yml).
 
-Configure `vars` with the app ID (for example `OSLOER_RELEASE_APP_ID`) and repository secret `RELEASE_APP_PRIVATE_KEY` (PEM). For Dependabot branches, add the same secret as a **Dependabot secret** so workflows on `dependabot/*` can mint the installation token.
+**Thin caller (optional):** consumer repos may rely on the reusable’s built-in `schedule`, or add a local wrapper that only calls `workflow_call` from `schedule` / `workflow_dispatch` on `main` (never from `pull_request`):
 
 ```yaml
 name: Auto-merge
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-  pull_request_review:
-    types: [submitted]
-  repository_dispatch:
-    types: [auto-merge-ci-passed]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -550,20 +547,11 @@ permissions:
   checks: read
 
 concurrency:
-  group: auto-merge-${{ github.workflow }}-${{ github.event.pull_request.number || github.event.client_payload.pull_request_number || github.ref }}
+  group: auto-merge-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   auto-merge:
-    if: >-
-      (github.event_name == 'pull_request' &&
-        github.event.pull_request.draft == false &&
-        github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'pull_request_review' &&
-        github.event.pull_request.draft == false &&
-        github.event.review.state == 'APPROVED' &&
-        github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'repository_dispatch' && github.event.action == 'auto-merge-ci-passed')
     uses: osloer-industries/.github/.github/workflows/auto-merge.yml@REUSABLES_SHA # v0.x.y
     with:
       release-app-id: ${{ vars.OSLOER_RELEASE_APP_ID }}
@@ -571,32 +559,16 @@ jobs:
       allow-release-prs: true
       allow-dependabot: true
       allow-human-prs: true
+      reviewer-environment: osloer-reviewer
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 ```
 
-**After `ci-passed` succeeds on pull requests**, dispatch `auto-merge-ci-passed` from the aggregate job (this repository’s [`ci.yml`](.github/workflows/ci.yml) does this inline). Example tail step on the job named `ci-passed`:
+Pass `secrets.RELEASE_APP_PRIVATE_KEY` only when the caller job runs on a ref allowed into `osloer-reviewer` (typically `push` / `schedule` on `main`). The environment secret is what the mint step reads after Phase 1 fleet setup.
 
-```yaml
-      - name: Re-run auto-merge after green ci-passed (pull requests)
-        if: >-
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.draft == false &&
-          github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/dispatches" \
-            -f event_type=auto-merge-ci-passed \
-            -f "client_payload[pull_request_number]=${{ github.event.pull_request.number }}"
-```
+Do **not** dispatch `auto-merge-ci-passed` from `ci-passed` on `pull_request` — remove those steps when bumping the reusables pin.
 
-That job needs `permissions: contents: write` (and `pull-requests: read`) so `GITHUB_TOKEN` can create the dispatch event.
-
-**Alternative (no dispatch):** add a job that `needs: ci-passed` and `uses:` this reusable with `workflow_call` on the same `pull_request` CI workflow run — the reusable inherits the caller’s `pull_request` payload.
-
-`merge-method` is `squash` (default), `merge`, or `rebase`. This repository’s [`.github/workflows/auto-merge.yml`](.github/workflows/auto-merge.yml) direct `pull_request` trigger inherits the same `squash` default via the `MERGE_METHOD` expression fallback when callers omit `merge-method`.
+`merge-method` is `squash` (default), `merge`, or `rebase`. This repository’s [`.github/workflows/auto-merge.yml`](.github/workflows/auto-merge.yml) uses the same defaults via `workflow_call` inputs when consumers omit overrides.
 
 Rely on org rulesets / branch protection **required status checks** so auto-merge does not complete until every gate is green. In practice register only **`ci-passed`** as required (see below); auto-merge then waits for that single aggregate check.
 
