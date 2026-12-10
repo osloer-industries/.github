@@ -11,8 +11,10 @@ on:
     inputs:
       allow-file:
         description: |
-          Opt-in list in the caller repository. One gitignore-style glob per line, each with an
-          inline "# reason: ..." comment. Lines without a reason fail the check.
+          Opt-in list in the caller repository. One Git glob pathspec pattern per line, relative to
+          the repository root, with an inline "# reason: ..." comment (non-empty text after the
+          marker). Use **/ for matches at any depth and /** for directory contents. Do not use a
+          leading slash or gitignore negation. Lines without a valid reason fail the check.
         type: string
         default: .github/agent-files.allow
 

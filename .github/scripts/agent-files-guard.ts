@@ -71,12 +71,23 @@ export function trimPattern(line: string): string {
   return stripInlineComment(line).trim();
 }
 
-export function lineRequiresReasonComment(line: string): boolean {
+const ALLOW_REASON_MARKER = "# reason:";
+
+/** @returns issue message when the line is a non-comment opt-in with an invalid reason clause. */
+export function allowLineReasonIssue(line: string): string | null {
   const pattern = trimPattern(line);
   if (pattern.length === 0) {
-    return false;
+    return null;
   }
-  return !line.includes("# reason:");
+  const reasonIndex = line.indexOf(ALLOW_REASON_MARKER);
+  if (reasonIndex < 0) {
+    return `Opt-in '${pattern}' has no '# reason: ...' comment.`;
+  }
+  const reasonText = line.slice(reasonIndex + ALLOW_REASON_MARKER.length).trim();
+  if (reasonText.length === 0) {
+    return `Opt-in '${pattern}' has an empty '# reason:' comment; add a non-empty explanation.`;
+  }
+  return null;
 }
 
 export function parseAllowFileLines(content: string): {
@@ -93,11 +104,12 @@ export function parseAllowFileLines(content: string): {
     if (pattern.length === 0) {
       continue;
     }
-    if (lineRequiresReasonComment(line)) {
+    const reasonIssue = allowLineReasonIssue(line);
+    if (reasonIssue !== null) {
       issues.push({
         lineNumber,
         pattern,
-        message: `Opt-in '${pattern}' has no '# reason: ...' comment.`,
+        message: reasonIssue,
       });
       continue;
     }

@@ -40,7 +40,16 @@ void test("parseAllowFileLines rejects opt-in without reason", async () => {
   const parsed = parseAllowFileLines(".mcp.json\n");
   assert.equal(parsed.excludeGlobs.length, 0);
   assert.equal(parsed.issues.length, 1);
-  assert.match(parsed.issues[0]?.message ?? "", /reason/);
+  assert.match(parsed.issues[0]?.message ?? "", /no '# reason:/);
+});
+
+void test("parseAllowFileLines rejects empty reason text", async () => {
+  const { parseAllowFileLines, allowLineReasonIssue } = await import("./agent-files-guard.ts");
+  assert.match(allowLineReasonIssue(".mcp.json # reason:") ?? "", /empty/);
+  const parsed = parseAllowFileLines(".mcp.json # reason:   \n");
+  assert.equal(parsed.excludeGlobs.length, 0);
+  assert.equal(parsed.issues.length, 1);
+  assert.match(parsed.issues[0]?.message ?? "", /empty '# reason:'/);
 });
 
 void test("parseAllowFileLines accepts reasoned opt-in", async () => {
