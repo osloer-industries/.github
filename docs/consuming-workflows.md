@@ -66,6 +66,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `pull_request`, `pull_request_review` (submitted), `repository_dispatch` (`auto-merge-ci-passed`) |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
+| `agent-files-guard.yml` | Agent file guard (`agent-files` job) | `pull_request`, `push` to default branch |
 
 ### Reusable workflow inputs (workflow security)
 
@@ -108,8 +109,25 @@ Allowed values match the pinned `zizmor-action` (`informational`, `low`, `medium
 | `codeql-javascript-typescript.yml` | `code-scanning-upload` | `true` | When `false`, skips Code Scanning upload (no GHAS required); SARIF artifact + security gate |
 | `codeql-javascript-typescript.yml` | `fail-on-sarif-level` | `error` | With `code-scanning-upload: false`, fail on security-tagged SARIF at this level or above |
 | `codeql-javascript-typescript.yml` | `source-root` | *(empty)* | Optional directory passed to CodeQL init as `source-root`; empty analyzes from the repository root |
+| `agent-files-guard.yml` | `allow-file` | `.github/agent-files.allow` | Opt-in list path in the caller repo (one glob per line with `# reason:`) |
 
 Callers that previously passed full shell commands should switch to npm script names only (for example `check-npm-script: check` instead of `check-command: npm run check`).
+
+### Agent file guard (ADR 0010)
+
+Org-wide rule: agent session directories, per-tool instruction files, and `*.local.md` must not be tracked unless the repository lists the path in `.github/agent-files.allow` with a `# reason:` comment. The reusable always allows `**/.agents/skills/**` (Agent Skills standard). See the template [ADR 0010](https://github.com/osloer-industries/typescript-node-template/blob/main/docs/adr/0010-agent-and-local-files-not-committed.md).
+
+```yaml
+  agent-files:
+    uses: osloer-industries/.github/.github/workflows/agent-files-guard.yml@REUSABLES_SHA # v0.x.y
+
+  ci-passed:
+    needs:
+      # …other jobs…
+      - agent-files
+```
+
+Stable required check name for org rulesets: **`agent-files` / `Agent file guard`** (job id `agent-files`, display name `Agent file guard`).
 
 ### Package manager (`npm` vs `bun`)
 
