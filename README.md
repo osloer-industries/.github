@@ -21,6 +21,8 @@ Reference contract: [typescript-node-template](https://github.com/osloer-industr
 | [auto-merge.yml](.github/workflows/auto-merge.yml) | Approve and enable `gh pr merge --auto` for Dependabot patch/minor and Release Please patch/minor (non-breaking); major or breaking releases get `release:major-hold` for manual merge |
 | [ci-passed.yml](.github/workflows/ci-passed.yml) | Final aggregate job: fail unless every `needs` job succeeded (`if: always()`) |
 | [ci-paths-scope.yml](.github/workflows/ci-paths-scope.yml) | Paths scope (`run-full-ci`, `workflows-changed`, `product-code-changed`, `run-codeql`) |
+| [agent-files-guard.yml](.github/workflows/agent-files-guard.yml) | Reject tracked agent session state and per-tool files (ADR 0010; allows `**/.agents/skills/**`) |
+| [agents-md-lint.yml](.github/workflows/agents-md-lint.yml) | AGENTS.md markdownlint and fleet desloppify gate |
 
 ### CodeQL SARIF security gate (artifact mode)
 
