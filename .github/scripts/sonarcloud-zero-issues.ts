@@ -5,6 +5,7 @@
  */
 
 import { fileURLToPath } from "node:url";
+import { isRecord } from "./json-guards.ts";
 
 export const DEFAULT_SONAR_HOST = "https://sonarcloud.io";
 
@@ -22,6 +23,7 @@ export interface SonarConfig {
   organization: string;
   issuesMinPollsBeforeSettle: number;
   issuesSettlePolls: number;
+  ceTaskId?: string;
 }
 
 export interface PullRequestAnalysis {
@@ -42,12 +44,8 @@ export interface SonarIssue {
   message: string;
 }
 
-interface IssuesSearchPage {
-  total: number;
-  issues: SonarIssue[];
-}
-
 interface CeActivityTask {
+  id?: string;
   status: string;
   type?: string;
   branch?: string;
@@ -56,8 +54,19 @@ interface CeActivityTask {
   errorMessage?: string;
 }
 
+interface CeTaskDetail {
+  task?: {
+    id?: string;
+    status?: string;
+    type?: string;
+    errorMessage?: string;
+    pullRequest?: string;
+  };
+}
+
 function basicAuthHeader(token: string): string {
-  return `Basic ${Buffer.from(`${token}:`, "utf8").toString("base64")}`;
+  const credentials = `${token}:`;
+  return `Basic ${Buffer.from(credentials, "utf8").toString("base64")}`;
 }
 
 export function resolveProjectKey(
@@ -72,73 +81,111 @@ export function resolveProjectKey(
   return `${organization}_${repositoryName}`;
 }
 
+function failSonarConfig(message: string): never {
+  console.error(message);
+  process.exit(1);
+  throw new Error(message);
+}
+
+function requireSonarToken(env: NodeJS.ProcessEnv): string {
+  const token = (env.SONAR_TOKEN ?? "").trim();
+  if (token.length === 0) {
+    failSonarConfig(
+      "::error::SONAR_TOKEN is required. Add an org or repository Actions secret with a SonarCloud token that can read issues for this project.",
+    );
+  }
+  return token;
+}
+
+function requirePullRequestWorkflow(env: NodeJS.ProcessEnv): void {
+  const eventName = (env.GITHUB_EVENT_NAME ?? "").trim();
+  if (eventName !== "pull_request") {
+    failSonarConfig(
+      `::error::SonarCloud zero open issues runs only on pull_request events (got ${JSON.stringify(eventName)}).`,
+    );
+  }
+}
+
+function requirePositivePullRequestNumber(env: NodeJS.ProcessEnv): number {
+  const pullRequestNumber = Number(env.PULL_REQUEST_NUMBER ?? "");
+  if (!Number.isInteger(pullRequestNumber) || pullRequestNumber <= 0) {
+    failSonarConfig(
+      "::error::PULL_REQUEST_NUMBER must be a positive integer (set from github.event.pull_request.number).",
+    );
+  }
+  return pullRequestNumber;
+}
+
+function requireHeadCommitSha(env: NodeJS.ProcessEnv): string {
+  const headSha = (env.HEAD_SHA ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(headSha)) {
+    failSonarConfig(
+      "::error::HEAD_SHA must be the 40-character pull request head commit (github.event.pull_request.head.sha).",
+    );
+  }
+  return headSha;
+}
+
+function requireRepositoryName(env: NodeJS.ProcessEnv): string {
+  const repositoryName = (env.GITHUB_REPOSITORY_NAME ?? "").trim();
+  if (repositoryName.length === 0) {
+    failSonarConfig(
+      "::error::GITHUB_REPOSITORY_NAME is required (github.event.repository.name from the caller).",
+    );
+  }
+  return repositoryName;
+}
+
+function requirePositiveNumberEnv(
+  env: NodeJS.ProcessEnv,
+  key: string,
+  defaultValue: string,
+  errorLabel: string,
+): number {
+  const value = Number(env[key] ?? defaultValue);
+  if (!Number.isFinite(value) || value <= 0) {
+    failSonarConfig(`::error::${errorLabel} must be a positive number.`);
+  }
+  return value;
+}
+
+function optionalCeTaskId(env: NodeJS.ProcessEnv): string | undefined {
+  const ceTaskIdRaw = (env.SONAR_CE_TASK_ID ?? "").trim();
+  return ceTaskIdRaw.length > 0 ? ceTaskIdRaw : undefined;
+}
+
 export function parseConfigFromEnv(
   env: NodeJS.ProcessEnv,
   nowMs: number = Date.now(),
 ): SonarConfig {
-  const token = (env.SONAR_TOKEN ?? "").trim();
-  if (token.length === 0) {
-    console.error(
-      "::error::SONAR_TOKEN is required. Add an org or repository Actions secret with a SonarCloud token that can read issues for this project.",
-    );
-    process.exit(1);
-  }
-
-  const eventName = (env.GITHUB_EVENT_NAME ?? "").trim();
-  if (eventName !== "pull_request") {
-    console.error(
-      `::error::SonarCloud zero open issues runs only on pull_request events (got ${JSON.stringify(eventName)}).`,
-    );
-    process.exit(1);
-  }
-
-  const pullRequestNumber = Number(env.PULL_REQUEST_NUMBER ?? "");
-  if (!Number.isInteger(pullRequestNumber) || pullRequestNumber <= 0) {
-    console.error(
-      "::error::PULL_REQUEST_NUMBER must be a positive integer (set from github.event.pull_request.number).",
-    );
-    process.exit(1);
-  }
-
-  const headSha = (env.HEAD_SHA ?? "").trim().toLowerCase();
-  if (!/^[0-9a-f]{40}$/.test(headSha)) {
-    console.error(
-      "::error::HEAD_SHA must be the 40-character pull request head commit (github.event.pull_request.head.sha).",
-    );
-    process.exit(1);
-  }
-
+  const token = requireSonarToken(env);
+  requirePullRequestWorkflow(env);
+  const pullRequestNumber = requirePositivePullRequestNumber(env);
+  const headSha = requireHeadCommitSha(env);
   const organization = (env.SONAR_ORGANIZATION ?? "osloer-industries").trim();
-  const repositoryName = (env.GITHUB_REPOSITORY_NAME ?? "").trim();
-  if (repositoryName.length === 0) {
-    console.error(
-      "::error::GITHUB_REPOSITORY_NAME is required (github.event.repository.name from the caller).",
-    );
-    process.exit(1);
-  }
-
-  const timeoutMinutes = Number(env.SONAR_WAIT_TIMEOUT_MINUTES ?? "20");
-  if (!Number.isFinite(timeoutMinutes) || timeoutMinutes <= 0) {
-    console.error("::error::SONAR_WAIT_TIMEOUT_MINUTES must be a positive number.");
-    process.exit(1);
-  }
-
-  const pollIntervalSeconds = Number(env.SONAR_POLL_INTERVAL_SECONDS ?? "10");
-  if (!Number.isFinite(pollIntervalSeconds) || pollIntervalSeconds <= 0) {
-    console.error("::error::SONAR_POLL_INTERVAL_SECONDS must be a positive number.");
-    process.exit(1);
-  }
-
+  const repositoryName = requireRepositoryName(env);
+  const timeoutMinutes = requirePositiveNumberEnv(
+    env,
+    "SONAR_WAIT_TIMEOUT_MINUTES",
+    "20",
+    "SONAR_WAIT_TIMEOUT_MINUTES",
+  );
+  const pollIntervalSeconds = requirePositiveNumberEnv(
+    env,
+    "SONAR_POLL_INTERVAL_SECONDS",
+    "10",
+    "SONAR_POLL_INTERVAL_SECONDS",
+  );
   const issuesSettlePolls = parseIssueSettlePolls(env);
   const issuesMinPollsBeforeSettle = parseIssueMinPollsBeforeSettle(env);
+  const ceTaskId = optionalCeTaskId(env);
   if (issuesMinPollsBeforeSettle < issuesSettlePolls) {
-    console.error(
+    failSonarConfig(
       "::error::SONAR_ISSUES_MIN_POLLS must be at least SONAR_ISSUES_SETTLE_POLLS so the gate cannot pass on the first stable empty snapshot.",
     );
-    process.exit(1);
   }
 
-  return {
+  const config: SonarConfig = {
     token,
     host: (env.SONAR_HOST ?? DEFAULT_SONAR_HOST).replace(/\/$/, ""),
     projectKey: resolveProjectKey(
@@ -155,14 +202,18 @@ export function parseConfigFromEnv(
     issuesSettlePolls,
     issuesMinPollsBeforeSettle,
   };
+  if (ceTaskId !== undefined) {
+    return { ...config, ceTaskId };
+  }
+  return config;
 }
 
-async function sonarGetJson<T>(
+async function sonarGetJson(
   host: string,
   token: string,
   path: string,
   fetchImpl: FetchLike,
-): Promise<T> {
+): Promise<unknown> {
   const url = `${host}${path}`;
   const response = await fetchImpl(url, {
     headers: {
@@ -177,10 +228,59 @@ async function sonarGetJson<T>(
     );
   }
   try {
-    return JSON.parse(text) as T;
+    return JSON.parse(text);
   } catch {
     throw new Error(`SonarCloud API ${path} returned invalid JSON`);
   }
+}
+
+function parseCeTaskDetail(value: unknown): CeTaskDetail {
+  if (!isRecord(value)) {
+    return {};
+  }
+  const taskValue = value.task;
+  if (!isRecord(taskValue)) {
+    return {};
+  }
+  const task: NonNullable<CeTaskDetail["task"]> = {};
+  if (typeof taskValue.id === "string") {
+    task.id = taskValue.id;
+  }
+  if (typeof taskValue.status === "string") {
+    task.status = taskValue.status;
+  }
+  if (typeof taskValue.type === "string") {
+    task.type = taskValue.type;
+  }
+  if (typeof taskValue.errorMessage === "string") {
+    task.errorMessage = taskValue.errorMessage;
+  }
+  if (typeof taskValue.pullRequest === "string") {
+    task.pullRequest = taskValue.pullRequest;
+  }
+  return { task };
+}
+
+function issuesPageTotal(data: unknown): number {
+  if (!isRecord(data)) {
+    return 0;
+  }
+  if (typeof data.total === "number") {
+    return data.total;
+  }
+  const paging = data.paging;
+  if (isRecord(paging) && typeof paging.total === "number") {
+    return paging.total;
+  }
+  return 0;
+}
+
+function issuesFromPage(data: unknown): SonarIssue[] {
+  if (!isRecord(data)) {
+    return [];
+  }
+  const issues = data.issues;
+  return Array.isArray(issues) ? issues : [];
 }
 
 export async function listProjectPullRequests(
@@ -188,12 +288,10 @@ export async function listProjectPullRequests(
   fetchImpl: FetchLike,
 ): Promise<PullRequestAnalysis[]> {
   const path = `/api/project_pull_requests/list?project=${encodeURIComponent(config.projectKey)}`;
-  const data = await sonarGetJson<{ pullRequests?: PullRequestAnalysis[] }>(
-    config.host,
-    config.token,
-    path,
-    fetchImpl,
-  );
+  const data = await sonarGetJson(config.host, config.token, path, fetchImpl);
+  if (!isRecord(data)) {
+    return [];
+  }
   return Array.isArray(data.pullRequests) ? data.pullRequests : [];
 }
 
@@ -204,12 +302,10 @@ export async function fetchCeActivity(
   const path =
     `/api/ce/activity?component=${encodeURIComponent(config.projectKey)}` +
     "&type=REPORT&ps=20";
-  const data = await sonarGetJson<{ tasks?: CeActivityTask[] }>(
-    config.host,
-    config.token,
-    path,
-    fetchImpl,
-  );
+  const data = await sonarGetJson(config.host, config.token, path, fetchImpl);
+  if (!isRecord(data)) {
+    return [];
+  }
   return Array.isArray(data.tasks) ? data.tasks : [];
 }
 
@@ -246,6 +342,19 @@ export function latestFailedCeForPullRequest(
   return undefined;
 }
 
+export function normalizeCeStatus(status: string | undefined): string {
+  return (status ?? "").trim().toUpperCase();
+}
+
+export function isTerminalCeStatus(status: string | undefined): boolean {
+  const normalized = normalizeCeStatus(status);
+  return (
+    normalized === "SUCCESS" ||
+    normalized === "FAILED" ||
+    normalized === "CANCELED"
+  );
+}
+
 export function hasInProgressCeForPullRequest(
   tasks: CeActivityTask[],
   pullRequestNumber: number,
@@ -255,12 +364,74 @@ export function hasInProgressCeForPullRequest(
     if (task.pullRequest !== key) {
       continue;
     }
-    const status = (task.status ?? "").toUpperCase();
-    if (status === "PENDING" || status === "IN_PROGRESS") {
+    const normalized = normalizeCeStatus(task.status);
+    if (normalized === "PENDING" || normalized === "IN_PROGRESS") {
       return true;
     }
   }
   return false;
+}
+
+export function findSuccessfulReportCeTaskForPullRequest(
+  tasks: CeActivityTask[],
+  pullRequestNumber: number,
+): CeActivityTask | undefined {
+  const key = String(pullRequestNumber);
+  for (const task of tasks) {
+    if (task.pullRequest !== key) {
+      continue;
+    }
+    const type = (task.type ?? "REPORT").toUpperCase();
+    if (type !== "REPORT") {
+      continue;
+    }
+    if (normalizeCeStatus(task.status) === "SUCCESS") {
+      return task;
+    }
+  }
+  return undefined;
+}
+
+export function findCeTaskIdForPullRequest(
+  tasks: CeActivityTask[],
+  pullRequestNumber: number,
+): string | undefined {
+  const key = String(pullRequestNumber);
+  for (const task of tasks) {
+    if (task.pullRequest !== key) {
+      continue;
+    }
+    const id = task.id?.trim() ?? "";
+    if (id.length > 0) {
+      return id;
+    }
+  }
+  return undefined;
+}
+
+export async function fetchCeTask(
+  config: Pick<SonarConfig, "host" | "token">,
+  taskId: string,
+  fetchImpl: FetchLike,
+): Promise<CeTaskDetail> {
+  const path = `/api/ce/task?id=${encodeURIComponent(taskId)}`;
+  const data = await sonarGetJson(config.host, config.token, path, fetchImpl);
+  return parseCeTaskDetail(data);
+}
+
+export function assertCeTaskSucceeded(
+  pullRequestNumber: number,
+  status: string | undefined,
+  errorMessage?: string,
+): void {
+  const normalized = normalizeCeStatus(status);
+  if (normalized === "SUCCESS") {
+    return;
+  }
+  const detail = errorMessage?.trim() || "no error message";
+  throw new Error(
+    `SonarCloud compute-engine task for pull request ${pullRequestNumber} ended with status ${normalized || "UNKNOWN"}: ${detail}`,
+  );
 }
 
 export function issueSetFingerprint(issues: readonly SonarIssue[]): string {
@@ -275,6 +446,118 @@ export interface WaitOptions {
   now?: () => number;
 }
 
+function logPullRequestAnalysisWait(
+  config: SonarConfig,
+  entry: PullRequestAnalysis | undefined,
+): void {
+  if (entry) {
+    const seenSha = entry.commit?.sha ?? "(none)";
+    console.log(
+      `Waiting for SonarCloud to finish analysing head ${config.headSha}; latest PR analysis commit is ${seenSha}.`,
+    );
+    return;
+  }
+  console.log(
+    `Waiting for SonarCloud to register pull request ${config.pullRequestNumber} on project ${config.projectKey}.`,
+  );
+}
+
+function logHeadRegisteredCeWait(
+  config: SonarConfig,
+  ceTasks: CeActivityTask[],
+): void {
+  if (hasInProgressCeForPullRequest(ceTasks, config.pullRequestNumber)) {
+    console.log(
+      `SonarCloud PR #${config.pullRequestNumber} head commit is registered but compute engine is still running.`,
+    );
+    return;
+  }
+  console.log(
+    `SonarCloud PR #${config.pullRequestNumber} head commit ${config.headSha} is registered; waiting for compute-engine SUCCESS before reading issues.`,
+  );
+}
+
+async function resolveAnalysisWhenHeadMatches(
+  config: SonarConfig,
+  entry: PullRequestAnalysis,
+  ceTasks: CeActivityTask[],
+  fetchImpl: FetchLike,
+): Promise<PullRequestAnalysis | null> {
+  if (findSuccessfulReportCeTaskForPullRequest(ceTasks, config.pullRequestNumber)) {
+    console.log(
+      `SonarCloud PR #${config.pullRequestNumber} has a successful REPORT compute-engine task for commit ${config.headSha}.`,
+    );
+    return entry;
+  }
+
+  const taskId =
+    config.ceTaskId ?? findCeTaskIdForPullRequest(ceTasks, config.pullRequestNumber);
+  if (!taskId) {
+    logHeadRegisteredCeWait(config, ceTasks);
+    return null;
+  }
+
+  const detail = await fetchCeTask(config, taskId, fetchImpl);
+  const status = detail.task?.status;
+  if (normalizeCeStatus(status) === "SUCCESS") {
+    console.log(
+      `SonarCloud compute-engine task ${taskId} succeeded for PR #${config.pullRequestNumber} at commit ${config.headSha}.`,
+    );
+    return entry;
+  }
+  if (isTerminalCeStatus(status)) {
+    assertCeTaskSucceeded(
+      config.pullRequestNumber,
+      status,
+      detail.task?.errorMessage,
+    );
+  }
+  console.log(
+    `SonarCloud compute-engine task ${taskId} status is ${status ?? "unknown"}; waiting for SUCCESS.`,
+  );
+  return null;
+}
+
+async function waitForPullRequestAnalysisOnce(
+  config: SonarConfig,
+  fetchImpl: FetchLike,
+  sleepFn: (ms: number) => Promise<void>,
+  nowFn: () => number,
+): Promise<PullRequestAnalysis | null> {
+  if (nowFn() >= config.deadlineMs) {
+    return null;
+  }
+
+  const pullRequests = await listProjectPullRequests(config, fetchImpl);
+  const entry = findPullRequestForKey(pullRequests, config.pullRequestNumber);
+
+  const ceTasks = await fetchCeActivity(config, fetchImpl);
+  const failed = latestFailedCeForPullRequest(ceTasks, config.pullRequestNumber);
+  if (failed) {
+    const detail = failed.errorMessage?.trim() || "no error message";
+    throw new Error(
+      `SonarCloud compute engine task for pull request ${config.pullRequestNumber} ended with status ${failed.status}: ${detail}`,
+    );
+  }
+
+  if (entry && analysisMatchesHead(entry, config.headSha)) {
+    const ready = await resolveAnalysisWhenHeadMatches(
+      config,
+      entry,
+      ceTasks,
+      fetchImpl,
+    );
+    if (ready !== null) {
+      return ready;
+    }
+  }
+
+  logPullRequestAnalysisWait(config, entry);
+
+  await sleepFn(config.pollIntervalMs);
+  return waitForPullRequestAnalysisOnce(config, fetchImpl, sleepFn, nowFn);
+}
+
 export async function waitForPullRequestAnalysis(
   config: SonarConfig,
   fetchImpl: FetchLike,
@@ -284,51 +567,14 @@ export async function waitForPullRequestAnalysis(
     options.sleep ??
     ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const nowFn = options.now ?? (() => Date.now());
-
-  while (nowFn() < config.deadlineMs) {
-    const pullRequests = await listProjectPullRequests(config, fetchImpl);
-    const entry = findPullRequestForKey(
-      pullRequests,
-      config.pullRequestNumber,
-    );
-
-    const ceTasks = await fetchCeActivity(config, fetchImpl);
-    const failed = latestFailedCeForPullRequest(
-      ceTasks,
-      config.pullRequestNumber,
-    );
-    if (failed) {
-      const detail = failed.errorMessage?.trim() || "no error message";
-      throw new Error(
-        `SonarCloud compute engine task for pull request ${config.pullRequestNumber} ended with status ${failed.status}: ${detail}`,
-      );
-    }
-
-    if (entry && analysisMatchesHead(entry, config.headSha)) {
-      if (hasInProgressCeForPullRequest(ceTasks, config.pullRequestNumber)) {
-        console.log(
-          `SonarCloud PR #${config.pullRequestNumber} head commit is registered but compute engine is still running; waiting for issue indexing.`,
-        );
-      } else {
-        console.log(
-          `SonarCloud PR #${config.pullRequestNumber} analysis is ready for commit ${config.headSha} (analysisDate=${entry.analysisDate ?? "unknown"}).`,
-        );
-        return entry;
-      }
-    }
-
-    if (entry) {
-      const seenSha = entry.commit?.sha ?? "(none)";
-      console.log(
-        `Waiting for SonarCloud to finish analysing head ${config.headSha}; latest PR analysis commit is ${seenSha}.`,
-      );
-    } else {
-      console.log(
-        `Waiting for SonarCloud to register pull request ${config.pullRequestNumber} on project ${config.projectKey}.`,
-      );
-    }
-
-    await sleepFn(config.pollIntervalMs);
+  const entry = await waitForPullRequestAnalysisOnce(
+    config,
+    fetchImpl,
+    sleepFn,
+    nowFn,
+  );
+  if (entry !== null) {
+    return entry;
   }
 
   const waitedMinutes = Math.max(
@@ -362,52 +608,72 @@ export function sonarIssuesPageUrl(
   );
 }
 
+export function issuesSearchPath(
+  config: Pick<
+    SonarConfig,
+    "host" | "projectKey" | "pullRequestNumber" | "organization"
+  >,
+  page: number,
+  pageSize: number,
+): string {
+  return (
+    `/api/issues/search?organization=${encodeURIComponent(config.organization)}` +
+    `&componentKeys=${encodeURIComponent(config.projectKey)}` +
+    `&pullRequest=${encodeURIComponent(String(config.pullRequestNumber))}` +
+    "&issueStatuses=OPEN,CONFIRMED" +
+    "&resolved=false" +
+    `&ps=${pageSize}&p=${page}`
+  );
+}
+
+async function fetchOpenIssuesPage(
+  config: Pick<
+    SonarConfig,
+    "host" | "token" | "projectKey" | "pullRequestNumber" | "organization"
+  >,
+  fetchImpl: FetchLike,
+  page: number,
+  pageSize: number,
+  collected: SonarIssue[],
+  knownTotal: number | undefined,
+): Promise<SonarIssue[]> {
+  const path = issuesSearchPath(config, page, pageSize);
+  const data = await sonarGetJson(config.host, config.token, path, fetchImpl);
+  const total = issuesPageTotal(data);
+  const issues = issuesFromPage(data);
+  const nextCollected = [...collected, ...issues];
+  const resolvedTotal = knownTotal ?? total;
+  if (issues.length === 0 || nextCollected.length >= resolvedTotal) {
+    return nextCollected;
+  }
+  return fetchOpenIssuesPage(
+    config,
+    fetchImpl,
+    page + 1,
+    pageSize,
+    nextCollected,
+    resolvedTotal,
+  );
+}
+
 export async function fetchOpenIssues(
   config: Pick<
     SonarConfig,
-    "host" | "token" | "projectKey" | "pullRequestNumber"
+    "host" | "token" | "projectKey" | "pullRequestNumber" | "organization"
   >,
   fetchImpl: FetchLike,
 ): Promise<SonarIssue[]> {
-  const pageSize = 500;
-  const collected: SonarIssue[] = [];
-  let page = 1;
-  let total = Number.POSITIVE_INFINITY;
-
-  while (collected.length < total) {
-    const path =
-      `/api/issues/search?componentKeys=${encodeURIComponent(config.projectKey)}` +
-      `&pullRequest=${encodeURIComponent(String(config.pullRequestNumber))}` +
-      "&issueStatuses=OPEN,CONFIRMED" +
-      `&ps=${pageSize}&p=${page}`;
-    const data = await sonarGetJson<IssuesSearchPage & { paging?: { total?: number } }>(
-      config.host,
-      config.token,
-      path,
-      fetchImpl,
-    );
-    total = Number(data.total ?? data.paging?.total ?? 0);
-    const issues = Array.isArray(data.issues) ? data.issues : [];
-    collected.push(...issues);
-    if (issues.length === 0 || collected.length >= total) {
-      break;
-    }
-    page += 1;
-  }
-
-  return collected;
+  return fetchOpenIssuesPage(config, fetchImpl, 1, 500, [], undefined);
 }
 
 const DEFAULT_ISSUE_SETTLE_POLLS = 3;
 const DEFAULT_ISSUE_MIN_POLLS = 3;
-
 function parseIssueSettlePolls(env: NodeJS.ProcessEnv): number {
   const raw = Number(env.SONAR_ISSUES_SETTLE_POLLS ?? String(DEFAULT_ISSUE_SETTLE_POLLS));
   if (!Number.isInteger(raw) || raw < 1) {
-    console.error(
+    failSonarConfig(
       `::error::SONAR_ISSUES_SETTLE_POLLS must be a positive integer (got ${JSON.stringify(env.SONAR_ISSUES_SETTLE_POLLS)}).`,
     );
-    process.exit(1);
   }
   return raw;
 }
@@ -415,10 +681,9 @@ function parseIssueSettlePolls(env: NodeJS.ProcessEnv): number {
 function parseIssueMinPollsBeforeSettle(env: NodeJS.ProcessEnv): number {
   const raw = Number(env.SONAR_ISSUES_MIN_POLLS ?? String(DEFAULT_ISSUE_MIN_POLLS));
   if (!Number.isInteger(raw) || raw < 1) {
-    console.error(
+    failSonarConfig(
       `::error::SONAR_ISSUES_MIN_POLLS must be a positive integer (got ${JSON.stringify(env.SONAR_ISSUES_MIN_POLLS)}).`,
     );
-    process.exit(1);
   }
   return raw;
 }
@@ -432,7 +697,10 @@ interface IssueSettleState {
 export async function fetchOpenIssuesWhenSettled(
   config: SonarConfig,
   fetchImpl: FetchLike,
-  options: WaitOptions & { settlePolls?: number; minPollsBeforeSettle?: number } = {},
+  options: WaitOptions & {
+    settlePolls?: number;
+    minPollsBeforeSettle?: number;
+  } = {},
 ): Promise<SonarIssue[]> {
   const sleepFn =
     options.sleep ??
@@ -538,11 +806,11 @@ async function main(): Promise<number> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main()
-    .then((code) => process.exit(code))
-    .catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(`::error::${message}`);
-      process.exit(1);
-    });
+  try {
+    process.exit(await main());
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`::error::${JSON.stringify(message)}`);
+    process.exit(1);
+  }
 }

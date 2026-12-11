@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(
@@ -63,6 +64,10 @@ jobs:
           permission-contents: write
 `;
 
-assert.equal(run(GOOD), 0);
-assert.notEqual(run(BAD), 0);
-console.log("assert-release-please-app-token-permissions contract self-test OK");
+void test("assert-release-please-app-token-permissions passes when token steps request workflow write", () => {
+  assert.equal(run(GOOD), 0);
+});
+
+void test("assert-release-please-app-token-permissions fails when permissions or description are incomplete", () => {
+  assert.notEqual(run(BAD), 0);
+});

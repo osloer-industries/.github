@@ -1,20 +1,11 @@
 /**
  * Contract checks for ci-passed reusable workflow and repository CI wiring.
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const REUSABLE = ".github/workflows/ci-passed.yml";
 const CI_WORKFLOW = ".github/workflows/ci.yml";
 const GATE_SCRIPT = ".github/scripts/ci-passed-gate.ts";
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
 
 let failed = false;
 
@@ -23,36 +14,48 @@ function fail(path: string, message: string): void {
   failed = true;
 }
 
-const reusable = load(REUSABLE);
-const ci = load(CI_WORKFLOW);
-const script = load(GATE_SCRIPT);
-
-if (!reusable.includes("job.workflow_sha")) {
-  fail(REUSABLE, "must checkout gate script at job.workflow_sha");
+function requireSubstring(path: string, content: string, needle: string, message: string): void {
+  if (!content.includes(needle)) {
+    fail(path, message);
+  }
 }
 
-if (!reusable.includes("needs-json")) {
-  fail(REUSABLE, "must accept needs-json input");
+const reusable = readRequiredFile(REUSABLE);
+const ci = readRequiredFile(CI_WORKFLOW);
+const script = readRequiredFile(GATE_SCRIPT);
+
+const reusableNeedles: [string, string][] = [
+  ["job.workflow_sha", "must checkout gate script at job.workflow_sha"],
+  ["needs-json", "must accept needs-json input"],
+  ["GITHUB_EVENT_NAME", "must pass GITHUB_EVENT_NAME into the gate step"],
+  ["sonar-zero-issues-job", "must accept sonar-zero-issues-job input for Sonar zero-issues caller job id"],
+  ["ci-paths-scope-job", "must accept ci-paths-scope-job input for docs-only CI scope"],
+  ["codeql-job", "must accept codeql-job input for off-PR CodeQL skip tolerance"],
+  ["workflow-security-job", "must accept workflow-security-job input for conditional skip tolerance"],
+  ["SONAR_ZERO_ISSUES_JOB", "must pass sonar-zero-issues-job into SONAR_ZERO_ISSUES_JOB"],
+];
+
+for (const [needle, message] of reusableNeedles) {
+  requireSubstring(REUSABLE, reusable, needle, message);
 }
 
-if (!script.includes("ALLOWED_NEEDS_RESULTS")) {
-  fail(GATE_SCRIPT, "must fail closed with an explicit success-only allowlist");
+const gateScriptNeedles: [string, string][] = [
+  ["ALLOWED_NEEDS_RESULTS", "must fail closed with an explicit success-only allowlist"],
+  ['eventName === "merge_group"', "must allow sonar-analyze skipped only on merge_group"],
+  ["parseSonarZeroIssuesJobId", "must parse a single Sonar zero-issues job id for push skip tolerance"],
+];
+
+for (const [needle, message] of gateScriptNeedles) {
+  requireSubstring(GATE_SCRIPT, script, needle, message);
 }
 
-if (!reusable.includes("GITHUB_EVENT_NAME")) {
-  fail(REUSABLE, "must pass GITHUB_EVENT_NAME into the gate step");
-}
+const ciWorkflowNeedles: [string, string][] = [
+  ["merge_group:", "must list merge_group in on: for merge queue support"],
+  ["checks_requested", "merge_group must use types: [checks_requested]"],
+];
 
-if (!reusable.includes("sonar-zero-issues-job")) {
-  fail(REUSABLE, "must accept sonar-zero-issues-job input for Sonar zero-issues caller job id");
-}
-
-if (!reusable.includes("SONAR_ZERO_ISSUES_JOB")) {
-  fail(REUSABLE, "must pass sonar-zero-issues-job into SONAR_ZERO_ISSUES_JOB");
-}
-
-if (!script.includes("parseSonarZeroIssuesJobId")) {
-  fail(GATE_SCRIPT, "must parse a single Sonar zero-issues job id for push skip tolerance");
+for (const [needle, message] of ciWorkflowNeedles) {
+  requireSubstring(CI_WORKFLOW, ci, needle, message);
 }
 
 if (reusable.includes("continue-on-error: true")) {
@@ -76,11 +79,14 @@ if (!ciPassedJobUsesAlways(ci)) {
 const hasReusableCiPassed =
   ci.includes("uses: osloer-industries/.github/.github/workflows/ci-passed.yml@") ||
   ci.includes("uses: ./.github/workflows/ci-passed.yml");
+const hasCompositeCiPassed = ci.includes(
+  "uses: osloer-industries/.github/.github/actions/ci-passed-gate@",
+);
 const hasInlineCiPassed = ci.includes("node .github/scripts/ci-passed-gate.ts");
-if (!hasReusableCiPassed && !hasInlineCiPassed) {
+if (!hasReusableCiPassed && !hasInlineCiPassed && !hasCompositeCiPassed) {
   fail(
     CI_WORKFLOW,
-    "ci-passed must call the reusable workflow or run .github/scripts/ci-passed-gate.ts",
+    "ci-passed must call the reusable workflow, the ci-passed-gate composite action, or run .github/scripts/ci-passed-gate.ts",
   );
 }
 
@@ -96,7 +102,7 @@ function listCiJobIds(ciYaml: string): string[] {
   const lines = ciYaml.split("\n");
   let inJobs = false;
   const jobIds: string[] = [];
-  const jobIdLine = /^ {2}([\w][\w-]*):\s*$/;
+  const jobIdLine = /^ {2}(\w[\w-]*):\s*$/;
   for (const line of lines) {
     if (line === "jobs:") {
       inJobs = true;
@@ -116,6 +122,23 @@ function listCiJobIds(ciYaml: string): string[] {
   return jobIds;
 }
 
+function isSiblingJobHeader(line: string): boolean {
+  return line.startsWith("  ") && !line.startsWith("    ") && line !== "  ci-passed:";
+}
+
+function parseNeedsListItem(line: string): string | null {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("- ")) {
+    return null;
+  }
+  return trimmed.slice(2).trim();
+}
+
+function shouldEndNeedsList(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.length > 0 && !trimmed.startsWith("- ") && !line.startsWith("      ");
+}
+
 function listCiPassedNeeds(ciYaml: string): string[] | null {
   const lines = ciYaml.split("\n");
   let inCiPassed = false;
@@ -129,7 +152,7 @@ function listCiPassedNeeds(ciYaml: string): string[] | null {
     if (!inCiPassed) {
       continue;
     }
-    if (line.startsWith("  ") && !line.startsWith("    ") && line !== "  ci-passed:") {
+    if (isSiblingJobHeader(line)) {
       break;
     }
     if (line.trim() === "needs:") {
@@ -139,14 +162,14 @@ function listCiPassedNeeds(ciYaml: string): string[] | null {
     if (!inNeeds) {
       continue;
     }
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("- ")) {
-      if (line.trim().length > 0 && !line.startsWith("      ")) {
-        break;
-      }
+    const need = parseNeedsListItem(line);
+    if (need !== null) {
+      needed.push(need);
       continue;
     }
-    needed.push(trimmed.slice(2).trim());
+    if (shouldEndNeedsList(line)) {
+      break;
+    }
   }
   return inCiPassed && inNeeds ? needed : null;
 }

@@ -4,6 +4,14 @@
 
 export const DEPENDABOT_LOGIN = "dependabot[bot]";
 export const RELEASE_BOT_LOGIN = "osloer-reviewer[bot]";
+
+/** Trusted human authors whose PRs may enter auto-merge after org review + ci-passed. */
+export const TRUSTED_HUMAN_AUTHOR_LOGINS = new Set(["tn819"]);
+
+/**
+ * Qualifying approvers for trusted-human auto-merge (Greptile excluded — see consuming-workflows.md).
+ */
+export const QUALIFYING_APPROVER_LOGINS = new Set([RELEASE_BOT_LOGIN]);
 export const RELEASE_HEAD_PREFIX = "release-please--";
 export const OSLOER_REUSABLES_GROUP = "osloer-reusables";
 
@@ -28,9 +36,13 @@ export function isReleaseBotAuthor(authorLogin: string): boolean {
   return authorLogin === RELEASE_BOT_LOGIN;
 }
 
+export function isTrustedHumanAuthor(authorLogin: string): boolean {
+  return TRUSTED_HUMAN_AUTHOR_LOGINS.has(authorLogin.trim());
+}
+
 export function dependabotUpdateEligible(
   updateType: string,
-  _dependencyGroup: string,
+  dependencyGroup: string,
 ): boolean {
   const normalizedType = updateType.trim();
   if (normalizedType === "version-update:semver-major") {
@@ -38,6 +50,9 @@ export function dependabotUpdateEligible(
   }
   if (ELIGIBLE_DEPENDABOT_UPDATE_TYPES.has(normalizedType)) {
     return true;
+  }
+  if (dependencyGroup.trim().length > 0) {
+    return false;
   }
   return false;
 }

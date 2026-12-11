@@ -19,5 +19,10 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["scripts/**/*.ts"]
+  "include": [
+    ".dependency-cruiser.ts",
+    "scripts/**/*.ts",
+    "actions/**/*.ts",
+    "knip.config.ts"
+  ]
 }

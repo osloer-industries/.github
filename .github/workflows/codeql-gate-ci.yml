@@ -24,8 +24,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - name: Verify inline gate matches canonical script
-        run: node .github/scripts/codeql-gate-inline.ts --check
       - name: Run gate fixture tests
         run: node --test .github/scripts/test-codeql-sarif-security-gate.test.ts
 
@@ -40,12 +38,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - name: Materialize CodeQL vulnerable fixture (not committed — Sonar jssecurity)
+        run: cp test-fixtures/codeql-vulnerable/code-injection.vulnerable test-fixtures/codeql-vulnerable/code-injection.js
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: javascript-typescript
           queries: security-extended
           source-root: test-fixtures/codeql-vulnerable
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           upload: never
           wait-for-processing: false
@@ -72,12 +72,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: javascript-typescript
           queries: security-and-quality
           source-root: test-fixtures/codeql-smoke
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           upload: never
           wait-for-processing: false
@@ -90,8 +90,16 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
-      - name: Enforce security findings threshold (shipped inline gate)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: osloer-industries/.github
+          ref: ${{ github.sha }}
+          path: reusables
+          sparse-checkout: .github/scripts/codeql-sarif-security-gate.ts
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+      - name: Enforce security findings threshold (reusable sparse-checkout path)
         env:
           FAIL_ON_SARIF_LEVEL: error
           SARIF_DIR: codeql-sarif
-        run: node .github/scripts/run-shipped-codeql-gate.ts
+        run: node reusables/.github/scripts/codeql-sarif-security-gate.ts
