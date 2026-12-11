@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isRecord } from "./json-guards.ts";
 import {
   flattenCheckRunsFromSlurpPages,
+  flattenJsonArrayPagesFromSlurp,
   parseGhApiCheckRunSlurpPages,
   parseGhApiSlurpStdout,
 } from "./gh-api-paginate.ts";
@@ -32,4 +34,20 @@ void test("flattenCheckRunsFromSlurpPages merges many pages", () => {
   }));
   const runs = flattenCheckRunsFromSlurpPages(pages);
   assert.equal(runs.length, 35);
+});
+
+void test("flattenJsonArrayPagesFromSlurp merges per-page pull request arrays", () => {
+  const stdout = JSON.stringify([
+    [{ number: 1 }, { number: 2 }],
+    [{ number: 3 }],
+  ]);
+  const flat = flattenJsonArrayPagesFromSlurp(stdout);
+  assert.equal(flat.length, 3);
+  const numbers: number[] = [];
+  for (const entry of flat) {
+    if (isRecord(entry) && typeof entry.number === "number") {
+      numbers.push(entry.number);
+    }
+  }
+  assert.deepEqual(numbers, [1, 2, 3]);
 });

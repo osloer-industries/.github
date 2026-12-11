@@ -56,6 +56,13 @@ if (!yaml.includes("workflows, and pull-request write")) {
   failed = true;
 }
 
+if (!yaml.includes("environment:") || !yaml.includes("osloer-reviewer")) {
+  console.error(
+    `::error::${WORKFLOW} release-please job must use environment osloer-reviewer for RELEASE_APP_PRIVATE_KEY`,
+  );
+  failed = true;
+}
+
 if (failed) {
   process.exit(1);
 }

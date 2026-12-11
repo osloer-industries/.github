@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.15](https://github.com/osloer-industries/.github/compare/v0.1.14...v0.1.15) (2026-12-11)
+
+
+### Features
+
+* add reusable agent file guard (ADR 0010) ([#84](https://github.com/osloer-industries/.github/issues/84)) ([ae3f7c2](https://github.com/osloer-industries/.github/commit/ae3f7c2471a09ad4ae20274d293798af06cb000c))
+
+## [0.1.14](https://github.com/osloer-industries/.github/compare/v0.1.13...v0.1.14) (2026-12-05)
+
+
+### Features
+
+* **auto-merge:** trusted-human PRs (tn819) after osloer-reviewer + ci-passed ([#76](https://github.com/osloer-industries/.github/issues/76)) ([f69836a](https://github.com/osloer-industries/.github/commit/f69836af8341ade21fb543ba9c9e1ff35924b92d))
+
+
+### Bug Fixes
+
+* **auto-merge:** preflight reject tampered Dependabot commit signatures ([#75](https://github.com/osloer-industries/.github/issues/75)) ([ecf0d61](https://github.com/osloer-industries/.github/commit/ecf0d61f7c71288f96a86aa90e572299b516cc13))
+
 ## [0.1.13](https://github.com/osloer-industries/.github/compare/v0.1.12...v0.1.13) (2026-12-02)
 
 

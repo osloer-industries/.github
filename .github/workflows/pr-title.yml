@@ -17,4 +17,4 @@ jobs:
   semantic-title:
     permissions:
       pull-requests: read
-    uses: osloer-industries/.github/.github/workflows/semantic-pull-request.yml@a8a5a86a440228a743f0d2be6c683643e5ace478 # v0.1.8
+    uses: osloer-industries/.github/.github/workflows/semantic-pull-request.yml@d8f690b3ee555b72426099f4755e0da2f74d745f # v0.1.11

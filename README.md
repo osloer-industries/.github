@@ -21,6 +21,8 @@ Reference contract: [typescript-node-template](https://github.com/osloer-industr
 | [auto-merge.yml](.github/workflows/auto-merge.yml) | Approve and enable `gh pr merge --auto` for Dependabot patch/minor and Release Please patch/minor (non-breaking); major or breaking releases get `release:major-hold` for manual merge |
 | [ci-passed.yml](.github/workflows/ci-passed.yml) | Final aggregate job: fail unless every `needs` job succeeded (`if: always()`) |
 | [ci-paths-scope.yml](.github/workflows/ci-paths-scope.yml) | Paths scope (`run-full-ci`, `workflows-changed`, `product-code-changed`, `run-codeql`) |
+| [agent-files-guard.yml](.github/workflows/agent-files-guard.yml) | Reject tracked agent session state and per-tool files (ADR 0010; allows `**/.agents/skills/**`) |
+| [agents-md-lint.yml](.github/workflows/agents-md-lint.yml) | AGENTS.md markdownlint and fleet desloppify gate |
 
 ### CodeQL SARIF security gate (artifact mode)
 
@@ -53,7 +55,7 @@ Reusable [`mutation-changed.yml`](.github/workflows/mutation-changed.yml) runs S
 
 See [docs/consuming-workflows.md](docs/consuming-workflows.md) for caller YAML, semver tags, Dependabot, and [merge queue (`merge_group`) opt-in](docs/consuming-workflows.md#merge-queue-merge_group).
 
-This repository publishes immutable release tags (`v0.1.0`, `v0.2.0`, … until `v1.0.0`) via [Release Please](.github/workflows/release-please.yml) on `push` to `main` (same pattern as workflow-security — no thin caller with `uses: ./`, which zizmor flags). On each push, the job mints an installation token for the **osloer-reviewer** GitHub App (`vars.OSLOER_RELEASE_APP_ID`, repository secret `RELEASE_APP_PRIVATE_KEY` holding the PEM, scoped to this repository only) so Release Please opens release PRs that trigger CI like any other contributor. The app is installed on the **osloer-industries** org with **Contents**, **Workflows**, and **Pull requests** read and write. A maintainer merges the release PR when checks are green; that merge creates the Git tag (the automatic release step).
+This repository publishes immutable release tags (`v0.1.0`, `v0.2.0`, … until `v1.0.0`) via [Release Please](.github/workflows/release-please.yml) on `push` to `main` (same pattern as workflow-security — no thin caller with `uses: ./`, which zizmor flags). On each push, the job mints an installation token for the **osloer-reviewer** GitHub App (`vars.OSLOER_RELEASE_APP_ID`, environment **`osloer-reviewer`** secret `RELEASE_APP_PRIVATE_KEY` holding the PEM, scoped to this repository only) so Release Please opens release PRs that trigger CI like any other contributor. The app is installed on the **osloer-industries** org with **Contents**, **Workflows**, and **Pull requests** read and write. A maintainer merges the release PR when checks are green; that merge creates the Git tag (the automatic release step).
 
 ## Adoption
 

@@ -1,0 +1,52 @@
+name: Reusable — agent file guard
+
+# Org rule (ADR 0010, osloer-industries/typescript-node-template): agent and local working files
+# are never committed unless a repository explicitly opts a path in via its allow file.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      allow-file:
+        description: |
+          Opt-in list in the caller repository. One Git glob pathspec pattern per line, relative to
+          the repository root, with an inline "# reason: ..." comment (non-empty text after the
+          marker). Use **/ for matches at any depth and /** for directory contents. Do not use a
+          leading slash or gitignore negation. Lines without a valid reason fail the check.
+        type: string
+        default: .github/agent-files.allow
+
+concurrency:
+  group: agent-files-guard-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent-files:
+    name: Agent file guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: osloer-industries/.github
+          ref: ${{ job.workflow_sha || github.sha }}
+          path: reusables
+          sparse-checkout: |
+            .github/scripts/agent-files-guard.ts
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+      - name: Reject tracked agent and local working files
+        env:
+          AGENT_FILES_REPO_ROOT: ${{ github.workspace }}
+          AGENT_FILES_ALLOW_FILE: ${{ inputs.allow-file || '.github/agent-files.allow' }}
+        run: node --experimental-strip-types reusables/.github/scripts/agent-files-guard.ts
