@@ -220,6 +220,24 @@ if (!reusable.includes("permission-issues: write")) {
   fail(REUSABLE, "create-github-app-token must request permission-issues: write (release:major-hold label)");
 }
 
+if (!script.includes("evaluateDependabotUpdateEligibility")) {
+  fail(".github/scripts/auto-merge.ts", "must use evaluateDependabotUpdateEligibility for Dependabot PRs");
+}
+if (!script.includes("dependabotUpdatedDependenciesJson")) {
+  fail(
+    ".github/scripts/auto-merge.ts",
+    "must accept dependabotUpdatedDependenciesJson for grouped Dependabot eligibility",
+  );
+}
+
+const scheduleRunner = readRequiredFile(".github/scripts/auto-merge-schedule-runner.ts");
+if (!scheduleRunner.includes("dependabotUpdatedDependenciesJson")) {
+  fail(
+    ".github/scripts/auto-merge-schedule-runner.ts",
+    "must populate dependabotUpdatedDependenciesJson from commit metadata for grouped PRs",
+  );
+}
+
 if (!reusable.includes("release-please-version-gate.ts")) {
   fail(REUSABLE, "must sparse-checkout release-please-version-gate.ts");
 }

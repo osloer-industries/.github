@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import {
   QUALIFYING_APPROVER_LOGINS,
   RELEASE_BOT_LOGIN,
-  dependabotUpdateEligible,
+  evaluateDependabotUpdateEligibility,
   isDependabotAuthor,
   isReleaseBotAuthor,
   isTrustedHumanAuthor,
@@ -46,6 +46,7 @@ export interface AutoMergeEnv {
   repository: string;
   dependabotUpdateType: string;
   dependabotDependencyGroup: string;
+  dependabotUpdatedDependenciesJson: string;
   prBody: string;
   token: string;
   /** GITHUB_TOKEN (or equivalent) for read-only checks:read API calls. */
@@ -141,6 +142,7 @@ function parseEnvCore(
     repository,
     dependabotUpdateType: (env.DEPENDABOT_UPDATE_TYPE ?? "").trim(),
     dependabotDependencyGroup: (env.DEPENDABOT_DEPENDENCY_GROUP ?? "").trim(),
+    dependabotUpdatedDependenciesJson: env.DEPENDABOT_UPDATED_DEPENDENCIES_JSON ?? "",
     prBody: env.PR_BODY ?? "",
   };
 }
@@ -184,10 +186,15 @@ export type EligibilityReason =
 
 export function evaluateEligibility(cfg: AutoMergeEnv): EligibilityReason {
   if (cfg.allowDependabot && isDependabotAuthor(cfg.authorLogin)) {
-    if (!dependabotUpdateEligible(cfg.dependabotUpdateType, cfg.dependabotDependencyGroup)) {
+    const dependabotDecision = evaluateDependabotUpdateEligibility(
+      cfg.dependabotUpdateType,
+      cfg.dependabotDependencyGroup,
+      cfg.dependabotUpdatedDependenciesJson,
+    );
+    if (!dependabotDecision.eligible) {
       return {
         eligible: false,
-        reason: `Dependabot PR update type ${JSON.stringify(cfg.dependabotUpdateType)} is not patch/minor auto-merge eligible.`,
+        reason: dependabotDecision.reason,
       };
     }
     return { eligible: true, kind: "dependabot" };

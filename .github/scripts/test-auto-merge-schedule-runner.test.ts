@@ -22,6 +22,7 @@ void test("autoMergeEnvForPullRequest wires pull request fields", () => {
       repository: "osloer-industries/demo",
       dependabotUpdateType: "version-update:semver-patch",
       dependabotDependencyGroup: "",
+      dependabotUpdatedDependenciesJson: "",
       prBody: "",
     },
     "app",
