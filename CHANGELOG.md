@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/osloer-industries/.github/compare/v0.1.14...v0.1.15) (2026-12-11)
+
+
+### Features
+
+* add reusable agent file guard (ADR 0010) ([#84](https://github.com/osloer-industries/.github/issues/84)) ([ae3f7c2](https://github.com/osloer-industries/.github/commit/ae3f7c2471a09ad4ae20274d293798af06cb000c))
+
 ## [0.1.14](https://github.com/osloer-industries/.github/compare/v0.1.13...v0.1.14) (2026-12-05)
 
 
