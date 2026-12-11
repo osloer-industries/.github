@@ -767,7 +767,7 @@ Requires `contents: read` and `actions: read` on the called job (private repos a
 
 **Bumping zizmor CLI** (not managed by Dependabot): Dependabot’s `github-actions` updates can bump the `zizmorcore/zizmor-action@…` SHA only. After any action SHA bump, set the `version:` input on the Run zizmor step to an **exact** release that exists under `support/locks/zizmor-<version>.txt` in that action ref ([releases](https://github.com/zizmorcore/zizmor/releases)). Do not use `latest` or leave `version` unset — CI fails closed via `.github/scripts/assert-zizmor-action-pin.ts`.
 
-This repository also lists `pull_request` / `push` on `workflow-security.yml` so the gate runs on every change here without a same-repo `workflow_call` (actionlint **v1.7.12** does not yet accept GitHub’s `$/` self-repository `uses:` form, while zizmor flags `./` for local reusables).
+This repository also lists `pull_request` / `push` on `workflow-security.yml` so the gate runs on every change here without a same-repo `workflow_call` (actionlint **v1.7.12** does not yet accept GitHub’s `$/` self-repository `uses:` form, while zizmor flags `./` for local reusables). Reusable jobs use **`job.workflow_sha`** for script checkout; `.github/actionlint.yaml` ignores `job.workflow_sha` until actionlint **v1.7.13+** ships (documented `job.workflow_*` per [rhysd/actionlint#707](https://github.com/rhysd/actionlint/pull/707)) — then bump `ACTIONLINT_VERSION` / `ACTIONLINT_SHA256` in `workflow-security.yml` and delete `.github/actionlint.yaml`.
 
 ```yaml
 name: CI
