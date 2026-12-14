@@ -7,7 +7,10 @@
 import { appendFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { DEPENDABOT_LOGIN } from "./auto-merge-eligibility.ts";
+import {
+  DEPENDABOT_LOGIN,
+  type DependabotUpdatedDependencyLike,
+} from "./auto-merge-eligibility.ts";
 import { isRecord } from "./json-guards.ts";
 
 const GH_BIN_CANDIDATES = ["/usr/bin/gh", "/bin/gh"] as const;
@@ -191,7 +194,7 @@ function dominantUpdateType(levels: Set<DependabotSemverLevel>): string {
   return "";
 }
 
-function dependabotMetadataFromLine(line: string): {
+export function dependabotMetadataFromLine(line: string): {
   updateType: string;
   dependencyGroup: string;
 } {
@@ -235,6 +238,84 @@ export function parseDependabotCommitMetadata(message: string): {
     }
   }
   return { updateType, dependencyGroup };
+}
+
+function dependencyNameFromBumpSubject(subject: string): string {
+  const trimmed = subject.trim();
+  if (trimmed.length === 0) {
+    return "(unknown dependency)";
+  }
+  if (!trimmed.toLowerCase().startsWith("bump ")) {
+    return trimmed;
+  }
+  const rest = trimmed.slice(5).trim();
+  const fromIdx = rest.toLowerCase().indexOf(" from ");
+  if (fromIdx > 0) {
+    return rest.slice(0, fromIdx).trim();
+  }
+  const groupMatch = /^the (.+) group\b/i.exec(rest);
+  if (groupMatch?.[1]) {
+    return groupMatch[1].trim();
+  }
+  const firstToken = rest.split(/\s+/)[0];
+  return firstToken && firstToken.length > 0 ? firstToken : "(unknown dependency)";
+}
+
+function updateTypesFromCommitMessage(message: string): string[] {
+  const types: string[] = [];
+  for (const line of message.split("\n")) {
+    const parsed = dependabotMetadataFromLine(line);
+    if (parsed.updateType.length > 0) {
+      types.push(parsed.updateType);
+    }
+  }
+  return types;
+}
+
+/**
+ * Build fetch-metadata-shaped updated-dependencies JSON from verified Dependabot commits.
+ */
+export function dependabotUpdatedDependenciesFromCommits(
+  commits: PullRequestCommitLike[],
+): DependabotUpdatedDependencyLike[] {
+  const entries: DependabotUpdatedDependencyLike[] = [];
+  for (const commit of commits) {
+    const message = commit.commit?.message ?? "";
+    const subject = message.split("\n")[0] ?? "";
+    const baseName = dependencyNameFromBumpSubject(subject);
+    const typesInMessage = updateTypesFromCommitMessage(message);
+    if (typesInMessage.length === 0) {
+      continue;
+    }
+    if (typesInMessage.length === 1) {
+      const onlyType = typesInMessage[0];
+      if (onlyType !== undefined) {
+        entries.push({ dependencyName: baseName, updateType: onlyType });
+      }
+      continue;
+    }
+    for (let i = 0; i < typesInMessage.length; i++) {
+      const type = typesInMessage[i];
+      if (type === undefined) {
+        continue;
+      }
+      entries.push({
+        dependencyName: `${baseName} [${i + 1}/${typesInMessage.length}]`,
+        updateType: type,
+      });
+    }
+  }
+  return entries;
+}
+
+export function dependabotUpdatedDependenciesJsonFromCommits(
+  commits: PullRequestCommitLike[],
+): string {
+  const entries = dependabotUpdatedDependenciesFromCommits(commits);
+  if (entries.length === 0) {
+    return "";
+  }
+  return JSON.stringify(entries);
 }
 
 export function assessDependabotPullRequest(

@@ -3,9 +3,12 @@ import { test } from "node:test";
 import {
   assessDependabotPullRequest,
   dependabotCommitsTrustworthy,
+  dependabotUpdatedDependenciesFromCommits,
+  dependabotUpdatedDependenciesJsonFromCommits,
   parseDependabotCommitMetadata,
   semverLevelsInMessage,
 } from "./dependabot-auto-merge-preflight.ts";
+import { evaluateDependabotUpdateEligibility } from "./auto-merge-eligibility.ts";
 
 void test("dependabotCommitsTrustworthy rejects mixed authors", () => {
   const mixed = dependabotCommitsTrustworthy([
@@ -110,6 +113,37 @@ dependency-group: dev-dependencies`,
   ]);
   assert.equal(result.proceed, true);
   assert.equal(result.updateType, "version-update:semver-major");
+});
+
+void test("dependabotUpdatedDependenciesFromCommits builds grouped eligibility JSON", () => {
+  const json = dependabotUpdatedDependenciesJsonFromCommits([
+    {
+      author: { login: "dependabot[bot]" },
+      commit: {
+        message: `Bump the dev-dependencies group with 2 updates
+
+version-update:semver-patch
+version-update:semver-minor
+dependency-group: dev-dependencies`,
+      },
+    },
+  ]);
+  assert.deepEqual(
+    evaluateDependabotUpdateEligibility("", "dev-dependencies", json),
+    { eligible: true },
+  );
+  const entries = dependabotUpdatedDependenciesFromCommits([
+    {
+      author: { login: "dependabot[bot]" },
+      commit: {
+        message: `Bump lodash from 4.17.20 to 4.17.21
+
+version-update:semver-patch`,
+      },
+    },
+  ]);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.dependencyName, "lodash");
 });
 
 void test("assessDependabotPullRequest skips untrusted commits", () => {

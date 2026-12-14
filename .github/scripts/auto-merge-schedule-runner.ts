@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { DEPENDABOT_LOGIN } from "./auto-merge-eligibility.ts";
 import {
   assessDependabotPullRequest,
+  dependabotUpdatedDependenciesJsonFromCommits,
   isPullRequestCommitLike,
   type PullRequestCommitLike,
 } from "./dependabot-auto-merge-preflight.ts";
@@ -194,21 +195,22 @@ function dependabotMetadata(
   repository: string,
   prNumber: number,
   checksToken: string,
-): { updateType: string; dependencyGroup: string } {
+): { updateType: string; dependencyGroup: string; dependabotUpdatedDependenciesJson: string } {
   const commits = loadDependabotCommits(repository, prNumber, checksToken);
   if (commits === null) {
-    return { updateType: "", dependencyGroup: "" };
+    return { updateType: "", dependencyGroup: "", dependabotUpdatedDependenciesJson: "" };
   }
   const decision = assessDependabotPullRequest(commits);
   if (!decision.proceed) {
     console.log(
       `Skipping auto-merge for #${prNumber}: Dependabot preflight — ${decision.reason}`,
     );
-    return { updateType: "", dependencyGroup: "" };
+    return { updateType: "", dependencyGroup: "", dependabotUpdatedDependenciesJson: "" };
   }
   return {
     updateType: decision.updateType,
     dependencyGroup: decision.dependencyGroup,
+    dependabotUpdatedDependenciesJson: dependabotUpdatedDependenciesJsonFromCommits(commits),
   };
 }
 
@@ -240,6 +242,7 @@ function runAutoMergeForScheduledPullRequest(
   console.log(`--- pull request #${pr.number} (${pr.authorLogin}) ---`);
   let dependabotUpdateType = "";
   let dependabotDependencyGroup = "";
+  let dependabotUpdatedDependenciesJson = "";
   if (
     options.allowDependabot &&
     pr.authorLogin.toLowerCase() === DEPENDABOT_LOGIN.toLowerCase()
@@ -247,6 +250,7 @@ function runAutoMergeForScheduledPullRequest(
     const meta = dependabotMetadata(options.repository, pr.number, options.checksToken);
     dependabotUpdateType = meta.updateType;
     dependabotDependencyGroup = meta.dependencyGroup;
+    dependabotUpdatedDependenciesJson = meta.dependabotUpdatedDependenciesJson;
   }
 
   const cfg = autoMergeEnvForPullRequest(
@@ -262,6 +266,7 @@ function runAutoMergeForScheduledPullRequest(
       repository: options.repository,
       dependabotUpdateType,
       dependabotDependencyGroup,
+      dependabotUpdatedDependenciesJson,
       prBody: pr.body,
       continueOnGhError: true,
     },
