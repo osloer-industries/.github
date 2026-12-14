@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.16](https://github.com/osloer-industries/.github/compare/v0.1.15...v0.1.16) (2026-12-14)
+
+
+### Bug Fixes
+
+* auto-merge grouped Dependabot PRs via updated-dependencies-json ([#78](https://github.com/osloer-industries/.github/issues/78)) ([4ddfcfd](https://github.com/osloer-industries/.github/commit/4ddfcfdd761dd1c964ec5ade4fd7ffab2368dd5d))
+* **auto-merge:** gate osloer-reviewer key behind main-only environment ([#83](https://github.com/osloer-industries/.github/issues/83)) ([1f14dec](https://github.com/osloer-industries/.github/commit/1f14decc8f5c206198031e385001c3cca63618a5))
+
 ## [0.1.15](https://github.com/osloer-industries/.github/compare/v0.1.14...v0.1.15) (2026-12-11)
 
 
