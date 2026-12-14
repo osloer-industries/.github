@@ -70,59 +70,101 @@ function inputsNeedFallback(key: string, value: string): boolean {
   );
 }
 
-function jobLevelScalarsWithoutSteps(yaml: string): { jobId: string; line: string; text: string }[] {
-  const lines = yaml.split("\n");
-  const findings: { jobId: string; line: string; text: string }[] = [];
-  let inJobs = false;
-  let currentJob = "";
-  let inSteps = false;
+type JobScalarFinding = { jobId: string; line: string; text: string };
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (line.startsWith("jobs:")) {
-      inJobs = true;
-      continue;
-    }
-    if (!inJobs) {
-      continue;
-    }
-    const jobMatch = JOB_HEADER_LINE.exec(line);
-    if (jobMatch) {
-      currentJob = jobMatch[1] ?? "";
-      inSteps = false;
-      continue;
-    }
-    if (currentJob === "" || line.length === 0) {
-      continue;
-    }
-    if (line.startsWith("    steps:")) {
-      inSteps = true;
-      continue;
-    }
-    if (inSteps) {
-      continue;
-    }
-    if (!line.startsWith("    ")) {
-      if (SIBLING_JOB_LINE.exec(line)) {
-        currentJob = "";
-        inSteps = false;
-      }
-      continue;
-    }
-    const scalar = parseJobScalarLine(line);
-    if (scalar === null) {
-      continue;
-    }
-    const { key, value } = scalar;
-    if (inputsNeedFallback(key, value)) {
-      findings.push({
-        jobId: currentJob,
-        line: String(i + 1),
-        text: line.trim(),
-      });
-    }
+type JobScalarScan = {
+  inJobs: boolean;
+  currentJob: string;
+  inSteps: boolean;
+};
+
+function createJobScalarScan(): JobScalarScan {
+  return { inJobs: false, currentJob: "", inSteps: false };
+}
+
+function pushInputFallbackFinding(
+  findings: JobScalarFinding[],
+  jobId: string,
+  lineNumber: number,
+  line: string,
+  scalar: { key: string; value: string },
+): void {
+  if (!inputsNeedFallback(scalar.key, scalar.value)) {
+    return;
   }
+  findings.push({
+    jobId,
+    line: String(lineNumber),
+    text: line.trim(),
+  });
+}
 
+function applyJobHeaderLine(line: string, scan: JobScalarScan): boolean {
+  const jobMatch = JOB_HEADER_LINE.exec(line);
+  if (!jobMatch) {
+    return false;
+  }
+  scan.currentJob = jobMatch[1] ?? "";
+  scan.inSteps = false;
+  return true;
+}
+
+function scanActiveJobLine(
+  line: string,
+  lineNumber: number,
+  scan: JobScalarScan,
+  findings: JobScalarFinding[],
+): void {
+  if (scan.currentJob === "" || line.length === 0) {
+    return;
+  }
+  if (line.startsWith("    steps:")) {
+    scan.inSteps = true;
+    return;
+  }
+  if (scan.inSteps) {
+    return;
+  }
+  if (!line.startsWith("    ")) {
+    if (SIBLING_JOB_LINE.exec(line)) {
+      scan.currentJob = "";
+      scan.inSteps = false;
+    }
+    return;
+  }
+  const scalar = parseJobScalarLine(line);
+  if (scalar === null) {
+    return;
+  }
+  pushInputFallbackFinding(findings, scan.currentJob, lineNumber, line, scalar);
+}
+
+function scanJobScalarLine(
+  line: string,
+  lineNumber: number,
+  scan: JobScalarScan,
+  findings: JobScalarFinding[],
+): void {
+  if (line.startsWith("jobs:")) {
+    scan.inJobs = true;
+    return;
+  }
+  if (!scan.inJobs) {
+    return;
+  }
+  if (applyJobHeaderLine(line, scan)) {
+    return;
+  }
+  scanActiveJobLine(line, lineNumber, scan, findings);
+}
+
+function jobLevelScalarsWithoutSteps(yaml: string): JobScalarFinding[] {
+  const findings: JobScalarFinding[] = [];
+  const scan = createJobScalarScan();
+  const lines = yaml.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    scanJobScalarLine(lines[i] ?? "", i + 1, scan, findings);
+  }
   return findings;
 }
 

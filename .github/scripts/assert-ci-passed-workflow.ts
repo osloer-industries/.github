@@ -139,39 +139,55 @@ function shouldEndNeedsList(line: string): boolean {
   return trimmed.length > 0 && !trimmed.startsWith("- ") && !line.startsWith("      ");
 }
 
-function listCiPassedNeeds(ciYaml: string): string[] | null {
-  const lines = ciYaml.split("\n");
-  let inCiPassed = false;
-  let inNeeds = false;
-  const needed: string[] = [];
-  for (const line of lines) {
-    if (line === "  ci-passed:") {
-      inCiPassed = true;
-      continue;
-    }
-    if (!inCiPassed) {
-      continue;
-    }
-    if (isSiblingJobHeader(line)) {
-      break;
-    }
-    if (line.trim() === "needs:") {
-      inNeeds = true;
-      continue;
-    }
-    if (!inNeeds) {
-      continue;
-    }
-    const need = parseNeedsListItem(line);
-    if (need !== null) {
-      needed.push(need);
-      continue;
-    }
-    if (shouldEndNeedsList(line)) {
-      break;
-    }
+type CiPassedNeedsScan = {
+  inCiPassed: boolean;
+  inNeeds: boolean;
+  needed: string[];
+  finished: boolean;
+};
+
+function createCiPassedNeedsScan(): CiPassedNeedsScan {
+  return { inCiPassed: false, inNeeds: false, needed: [], finished: false };
+}
+
+function scanCiPassedNeedsLine(line: string, scan: CiPassedNeedsScan): void {
+  if (scan.finished) {
+    return;
   }
-  return inCiPassed && inNeeds ? needed : null;
+  if (line === "  ci-passed:") {
+    scan.inCiPassed = true;
+    return;
+  }
+  if (!scan.inCiPassed) {
+    return;
+  }
+  if (isSiblingJobHeader(line)) {
+    scan.finished = true;
+    return;
+  }
+  if (line.trim() === "needs:") {
+    scan.inNeeds = true;
+    return;
+  }
+  if (!scan.inNeeds) {
+    return;
+  }
+  const need = parseNeedsListItem(line);
+  if (need !== null) {
+    scan.needed.push(need);
+    return;
+  }
+  if (shouldEndNeedsList(line)) {
+    scan.finished = true;
+  }
+}
+
+function listCiPassedNeeds(ciYaml: string): string[] | null {
+  const scan = createCiPassedNeedsScan();
+  for (const line of ciYaml.split("\n")) {
+    scanCiPassedNeedsLine(line, scan);
+  }
+  return scan.inCiPassed && scan.inNeeds ? scan.needed : null;
 }
 
 const jobIds = listCiJobIds(ci);
