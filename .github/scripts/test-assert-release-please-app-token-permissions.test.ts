@@ -31,6 +31,7 @@ on:
         description: Token with contents, workflows, and pull-request write for release PRs
 jobs:
   release:
+    environment: osloer-reviewer
     steps:
       - id: release-app-token-push
         uses: actions/create-github-app-token@0000000000000000000000000000000000000000
@@ -54,6 +55,7 @@ on:
         description: Token with contents and pull-request write for release PRs
 jobs:
   release:
+    environment: osloer-reviewer
     steps:
       - id: release-app-token-push
         with:

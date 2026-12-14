@@ -86,3 +86,14 @@ export function flattenCheckRunsFromSlurpPages(
   }
   return runs;
 }
+
+/** Flatten per-page JSON arrays from `gh api --paginate --slurp` (e.g. pull request lists). */
+export function flattenJsonArrayPagesFromSlurp(stdout: string): unknown[] {
+  const flattened: unknown[] = [];
+  for (const page of parseGhApiSlurpStdout(stdout)) {
+    if (Array.isArray(page)) {
+      flattened.push(...page);
+    }
+  }
+  return flattened;
+}

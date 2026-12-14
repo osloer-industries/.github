@@ -50,6 +50,21 @@ export interface AutoMergeEnv {
   token: string;
   /** GITHUB_TOKEN (or equivalent) for read-only checks:read API calls. */
   checksReadToken: string;
+  /**
+   * When true (scheduled multi-PR sweeps), log GitHub API failures and skip the current PR
+   * instead of exiting the whole job.
+   */
+  continueOnGhError?: boolean;
+}
+
+function handleGhError(cfg: AutoMergeEnv, summary: string): "continue" | "fatal" {
+  if (cfg.continueOnGhError === true) {
+    console.log(`Skipping auto-merge for #${cfg.prNumber}: ${summary}`);
+    return "continue";
+  }
+  console.error(`::error::${summary}`);
+  process.exit(1);
+  throw new Error(summary);
 }
 
 const MERGE_METHODS = new Set(["squash", "merge", "rebase"]);
@@ -253,16 +268,18 @@ export function fetchPullRequestFiles(cfg: AutoMergeEnv): PullRequestFileLike[] 
     cfg.repository,
   );
   if (!result.ok) {
-    console.error(`::error::Failed to list pull request files: ${result.stderr.trim()}`);
-    process.exit(1);
-    throw new Error("Failed to list pull request files");
+    if (handleGhError(cfg, `Failed to list pull request files: ${result.stderr.trim()}`) === "continue") {
+      return [];
+    }
+    return [];
   }
   try {
     return parsePullRequestFiles(result.stdout);
   } catch {
-    console.error("::error::Failed to parse pull request files JSON from gh api.");
-    process.exit(1);
-    throw new Error("Failed to parse pull request files JSON");
+    if (handleGhError(cfg, "Failed to parse pull request files JSON from gh api.") === "continue") {
+      return [];
+    }
+    return [];
   }
 }
 
@@ -311,16 +328,18 @@ export function listPullRequestReviews(cfg: AutoMergeEnv): PullRequestReviewLike
     cfg.repository,
   );
   if (!result.ok) {
-    console.error(`::error::Failed to list pull request reviews: ${result.stderr.trim()}`);
-    process.exit(1);
-    throw new Error("Failed to list pull request reviews");
+    if (handleGhError(cfg, `Failed to list pull request reviews: ${result.stderr.trim()}`) === "continue") {
+      return [];
+    }
+    return [];
   }
   try {
     return parsePullRequestReviews(result.stdout);
   } catch {
-    console.error("::error::Failed to parse pull request reviews JSON from gh api.");
-    process.exit(1);
-    throw new Error("Failed to parse pull request reviews JSON");
+    if (handleGhError(cfg, "Failed to parse pull request reviews JSON from gh api.") === "continue") {
+      return [];
+    }
+    return [];
   }
 }
 
@@ -380,8 +399,10 @@ export function ciPassedSuccessfulOnHead(checkRuns: GhApiCheckRunLike[]): boolea
 
 export function fetchCiPassedStateOnHead(cfg: AutoMergeEnv): boolean {
   if (cfg.headSha.trim().length === 0) {
-    console.error("::error::PR_HEAD_SHA is required to verify ci-passed on the pull request head.");
-    process.exit(1);
+    if (handleGhError(cfg, "PR_HEAD_SHA is required to verify ci-passed on the pull request head.") === "continue") {
+      return false;
+    }
+    return false;
   }
   const result = gh(
     [
@@ -394,31 +415,36 @@ export function fetchCiPassedStateOnHead(cfg: AutoMergeEnv): boolean {
     cfg.repository,
   );
   if (!result.ok) {
-    console.error(`::error::Failed to list check runs for head commit: ${result.stderr.trim()}`);
-    process.exit(1);
+    if (handleGhError(cfg, `Failed to list check runs for head commit: ${result.stderr.trim()}`) === "continue") {
+      return false;
+    }
+    return false;
   }
   let pages: ReturnType<typeof parseGhApiCheckRunSlurpPages>;
   try {
     pages = parseGhApiCheckRunSlurpPages(result.stdout);
   } catch {
-    console.error("::error::Failed to parse check runs JSON from gh api.");
-    process.exit(1);
+    if (handleGhError(cfg, "Failed to parse check runs JSON from gh api.") === "continue") {
+      return false;
+    }
+    return false;
   }
   const runs = flattenCheckRunsFromSlurpPages(pages);
   return ciPassedSuccessfulOnHead(runs);
 }
 
-function approvePullRequest(cfg: AutoMergeEnv): void {
+function approvePullRequest(cfg: AutoMergeEnv): boolean {
   const result = gh(
     ["pr", "review", String(cfg.prNumber), "--approve", "--body", "Auto-approved for low-risk merge."],
     cfg.token,
     cfg.repository,
   );
   if (!result.ok) {
-    console.error(`::error::Failed to approve pull request: ${result.stderr.trim()}`);
-    process.exit(1);
+    handleGhError(cfg, `Failed to approve pull request: ${result.stderr.trim()}`);
+    return false;
   }
   console.log(`Approved pull request #${cfg.prNumber}.`);
+  return true;
 }
 
 function pullRequestHasLabel(cfg: AutoMergeEnv, label: string): boolean {
@@ -434,8 +460,10 @@ function pullRequestHasLabel(cfg: AutoMergeEnv, label: string): boolean {
     cfg.repository,
   );
   if (!result.ok) {
-    console.error(`::error::Failed to list pull request labels: ${result.stderr.trim()}`);
-    process.exit(1);
+    if (handleGhError(cfg, `Failed to list pull request labels: ${result.stderr.trim()}`) === "continue") {
+      return false;
+    }
+    return false;
   }
   const names = result.stdout
     .split("\n")
@@ -474,8 +502,10 @@ function ensureMajorHoldLabel(cfg: AutoMergeEnv, reason: string): void {
       cfg.repository,
     );
     if (!comment.ok) {
-      console.error(`::error::Failed to apply ${RELEASE_MAJOR_HOLD_LABEL} or comment: ${result.stderr.trim()}`);
-      process.exit(1);
+      if (handleGhError(cfg, `Failed to apply ${RELEASE_MAJOR_HOLD_LABEL} or comment: ${result.stderr.trim()}`) === "continue") {
+        return;
+      }
+      return;
     }
     console.log(`Posted major-hold comment on pull request #${cfg.prNumber}.`);
     return;
@@ -490,28 +520,31 @@ function pullRequestAutoMergeEnabled(cfg: AutoMergeEnv): boolean {
     cfg.repository,
   );
   if (!result.ok) {
-    console.error(`::error::Failed to read pull request auto-merge state: ${result.stderr.trim()}`);
-    process.exit(1);
-    throw new Error("Failed to read pull request auto-merge state");
+    if (handleGhError(cfg, `Failed to read pull request auto-merge state: ${result.stderr.trim()}`) === "continue") {
+      return false;
+    }
+    return false;
   }
   try {
     const body = parseJsonRecord(result.stdout);
     return body.autoMergeRequest !== null && body.autoMergeRequest !== undefined;
   } catch {
-    console.error("::error::Failed to parse pull request auto-merge JSON from gh.");
-    process.exit(1);
-    throw new Error("Failed to parse pull request auto-merge JSON");
+    if (handleGhError(cfg, "Failed to parse pull request auto-merge JSON from gh.") === "continue") {
+      return false;
+    }
+    return false;
   }
 }
 
-function enableAutoMerge(cfg: AutoMergeEnv): void {
+function enableAutoMerge(cfg: AutoMergeEnv): boolean {
   const args = ["pr", "merge", String(cfg.prNumber), "--auto", `--${cfg.mergeMethod}`];
   const result = gh(args, cfg.token, cfg.repository);
   if (!result.ok) {
-    console.error(`::error::Failed to enable auto-merge: ${result.stderr.trim()}`);
-    process.exit(1);
+    handleGhError(cfg, `Failed to enable auto-merge: ${result.stderr.trim()}`);
+    return false;
   }
   console.log(`Enabled auto-merge for pull request #${cfg.prNumber} (${cfg.mergeMethod}).`);
+  return true;
 }
 
 function disableAutoMerge(cfg: AutoMergeEnv): void {
@@ -525,8 +558,10 @@ function disableAutoMerge(cfg: AutoMergeEnv): void {
     cfg.repository,
   );
   if (!result.ok) {
-    console.error(`::error::Failed to disable auto-merge: ${result.stderr.trim()}`);
-    process.exit(1);
+    if (handleGhError(cfg, `Failed to disable auto-merge: ${result.stderr.trim()}`) === "continue") {
+      return;
+    }
+    return;
   }
   console.log(`Disabled auto-merge for pull request #${cfg.prNumber}.`);
 }
@@ -573,7 +608,9 @@ function syncHumanAutoMerge(cfg: AutoMergeEnv): void {
 
 function syncLowRiskBotAutoMerge(cfg: AutoMergeEnv): void {
   if (!reviewerAlreadyApproved(cfg)) {
-    approvePullRequest(cfg);
+    if (!approvePullRequest(cfg)) {
+      return;
+    }
   } else {
     console.log("Pull request already approved by the release app; skipping review.");
   }
