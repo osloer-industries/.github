@@ -614,7 +614,11 @@ function syncHumanAutoMerge(cfg: AutoMergeEnv): void {
 }
 
 function syncLowRiskBotAutoMerge(cfg: AutoMergeEnv): void {
-  if (!reviewerAlreadyApproved(cfg)) {
+  if (isReleaseBotAuthor(cfg.authorLogin)) {
+    console.log(
+      "Release Please pull request authored by the release app; skipping self-approval.",
+    );
+  } else if (!reviewerAlreadyApproved(cfg)) {
     if (!approvePullRequest(cfg)) {
       return;
     }

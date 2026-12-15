@@ -83,6 +83,48 @@ void test("allows workflow-security skipped when workflows unchanged", () => {
   assert.deepEqual(findNeedsFailures(needs, "push"), []);
 });
 
+void test("allows fleet-adoption-doc skipped on pull_request when workflows unchanged", () => {
+  const needs = {
+    "ci-paths-scope": {
+      result: "success",
+      outputs: {
+        "run-full-ci": "true",
+        "workflows-changed": "false",
+        "product-code-changed": "true",
+      },
+    },
+    "fleet-adoption-doc": { result: "skipped" },
+    quality: { result: "success" },
+  };
+  assert.deepEqual(findNeedsFailures(needs, "pull_request"), []);
+});
+
+void test("rejects fleet-adoption-doc skipped on pull_request when workflows changed", () => {
+  const needs = {
+    "ci-paths-scope": {
+      result: "success",
+      outputs: {
+        "run-full-ci": "true",
+        "workflows-changed": "true",
+      },
+    },
+    "fleet-adoption-doc": { result: "skipped" },
+  };
+  assert.deepEqual(findNeedsFailures(needs, "pull_request"), ["fleet-adoption-doc: skipped"]);
+});
+
+void test("allows fleet-adoption-doc skipped on push when run-full-ci is false", () => {
+  const needs = {
+    "ci-paths-scope": {
+      result: "success",
+      outputs: { "run-full-ci": "false" },
+    },
+    "fleet-adoption-doc": { result: "skipped" },
+    quality: { result: "success" },
+  };
+  assert.deepEqual(findNeedsFailures(needs, "push"), []);
+});
+
 void test("allows upstream jobs skipped on docs-only scope", () => {
   const needs = {
     "ci-paths-scope": {

@@ -68,3 +68,12 @@ void test("open pull request listing uses GET with paginate and slurp", () => {
   assert.match(source, /repos\/\$\{repository\}\/pulls[\s\S]*--method[\s\S]*GET[\s\S]*--paginate[\s\S]*--slurp/);
   assert.match(source, /continueOnGhError:\s*true/);
 });
+
+void test("release bot PRs skip self-approval before enabling auto-merge", () => {
+  const source = readFileSync(new URL("./auto-merge.ts", import.meta.url), "utf8");
+  assert.match(source, /isReleaseBotAuthor\(cfg\.authorLogin\)[\s\S]*skipping self-approval/);
+  assert.match(
+    source,
+    /isReleaseBotAuthor\(cfg\.authorLogin\)[\s\S]*enableAutoMerge\(cfg\)/,
+  );
+});
