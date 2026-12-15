@@ -1,0 +1,42 @@
+[
+  {
+    "label": "pull_request workflows-changed false",
+    "eventName": "pull_request",
+    "scopeOutputs": {
+      "run-full-ci": "true",
+      "workflows-changed": "false",
+      "product-code-changed": "true"
+    },
+    "expectedFailures": []
+  },
+  {
+    "label": "pull_request workflows-changed true",
+    "eventName": "pull_request",
+    "scopeOutputs": { "run-full-ci": "true", "workflows-changed": "true" },
+    "expectedFailures": ["fleet-adoption-doc: skipped"]
+  },
+  {
+    "label": "push run-full-ci false",
+    "eventName": "push",
+    "scopeOutputs": { "run-full-ci": "false" },
+    "expectedFailures": []
+  },
+  {
+    "label": "pull_request missing workflows-changed",
+    "eventName": "pull_request",
+    "scopeOutputs": { "run-full-ci": "true" },
+    "expectedFailures": ["fleet-adoption-doc: skipped"]
+  },
+  {
+    "label": "pull_request misspelled workflows_changed",
+    "eventName": "pull_request",
+    "scopeOutputs": { "run-full-ci": "true", "workflows_changed": "false" },
+    "expectedFailures": ["fleet-adoption-doc: skipped"]
+  },
+  {
+    "label": "push missing run-full-ci",
+    "eventName": "push",
+    "scopeOutputs": { "workflows-changed": "false" },
+    "expectedFailures": ["fleet-adoption-doc: skipped"]
+  }
+]

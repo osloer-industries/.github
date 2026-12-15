@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   findNeedsFailures,
@@ -83,57 +84,56 @@ void test("allows workflow-security skipped when workflows unchanged", () => {
   assert.deepEqual(findNeedsFailures(needs, "push"), []);
 });
 
-void test("fleet-adoption-doc skipped only when ci-paths-scope outputs explicitly opt out", () => {
-  const skippedFailure = ["fleet-adoption-doc: skipped"];
-  const cases: Array<{
-    label: string;
-    eventName: string;
-    scopeOutputs: Record<string, string>;
-    expectedFailures: string[];
-  }> = [
-    {
-      label: "pull_request workflows-changed false",
-      eventName: "pull_request",
-      scopeOutputs: {
-        "run-full-ci": "true",
-        "workflows-changed": "false",
-        "product-code-changed": "true",
-      },
-      expectedFailures: [],
-    },
-    {
-      label: "pull_request workflows-changed true",
-      eventName: "pull_request",
-      scopeOutputs: { "run-full-ci": "true", "workflows-changed": "true" },
-      expectedFailures: skippedFailure,
-    },
-    {
-      label: "push run-full-ci false",
-      eventName: "push",
-      scopeOutputs: { "run-full-ci": "false" },
-      expectedFailures: [],
-    },
-    {
-      label: "pull_request missing workflows-changed",
-      eventName: "pull_request",
-      scopeOutputs: { "run-full-ci": "true" },
-      expectedFailures: skippedFailure,
-    },
-    {
-      label: "pull_request misspelled workflows_changed",
-      eventName: "pull_request",
-      scopeOutputs: { "run-full-ci": "true", workflows_changed: "false" },
-      expectedFailures: skippedFailure,
-    },
-    {
-      label: "push missing run-full-ci",
-      eventName: "push",
-      scopeOutputs: { "workflows-changed": "false" },
-      expectedFailures: skippedFailure,
-    },
-  ];
+interface FleetAdoptionDocCase {
+  label: string;
+  eventName: string;
+  scopeOutputs: Record<string, string>;
+  expectedFailures: string[];
+}
 
-  for (const { label, eventName, scopeOutputs, expectedFailures } of cases) {
+function isFleetAdoptionDocCase(value: unknown): value is FleetAdoptionDocCase {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const record = value;
+  const label = Reflect.get(record, "label");
+  const eventName = Reflect.get(record, "eventName");
+  const scopeOutputs = Reflect.get(record, "scopeOutputs");
+  const expectedFailures = Reflect.get(record, "expectedFailures");
+  if (typeof label !== "string" || typeof eventName !== "string") {
+    return false;
+  }
+  if (typeof scopeOutputs !== "object" || scopeOutputs === null) {
+    return false;
+  }
+  for (const outputValue of Object.values(scopeOutputs)) {
+    if (typeof outputValue !== "string") {
+      return false;
+    }
+  }
+  if (!Array.isArray(expectedFailures) || !expectedFailures.every((entry) => typeof entry === "string")) {
+    return false;
+  }
+  return true;
+}
+
+function loadFleetAdoptionDocCases(): FleetAdoptionDocCase[] {
+  const raw = readFileSync(
+    new URL("./fixtures/ci-passed-fleet-adoption-doc-cases.json", import.meta.url),
+    "utf8",
+  );
+  const parsed: unknown = JSON.parse(raw);
+  assert.ok(Array.isArray(parsed));
+  const cases: FleetAdoptionDocCase[] = [];
+  for (const entry of parsed) {
+    assert.ok(isFleetAdoptionDocCase(entry));
+    cases.push(entry);
+  }
+  return cases;
+}
+
+void test("fleet-adoption-doc skipped only when ci-paths-scope outputs explicitly opt out", () => {
+  for (const { label, eventName, scopeOutputs, expectedFailures } of loadFleetAdoptionDocCases()) {
     const needs: Record<string, { result: string; outputs?: Record<string, string> }> = {
       "ci-paths-scope": { result: "success", outputs: scopeOutputs },
       "fleet-adoption-doc": { result: "skipped" },
