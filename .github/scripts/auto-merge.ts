@@ -229,11 +229,22 @@ export function ghEnv(token: string, repository: string): NodeJS.ProcessEnv {
   };
 }
 
-export function gh(
+export type GhResult = { ok: boolean; stdout: string; stderr: string; status: number };
+
+export type GhInvoker = (args: string[], token: string, repository: string) => GhResult;
+
+let ghInvokerForTests: GhInvoker | undefined;
+
+/** Replaces `gh()` with a test double until cleared with `undefined`. */
+export function setGhInvokerForTests(invoker: GhInvoker | undefined): void {
+  ghInvokerForTests = invoker;
+}
+
+function ghSpawn(
   args: string[],
   token: string,
   repository: string,
-): { ok: boolean; stdout: string; stderr: string; status: number } {
+): GhResult {
   const result = spawnSync(ghBinary(), args, {
     encoding: "utf8",
     env: ghEnv(token, repository),
@@ -245,6 +256,17 @@ export function gh(
     stderr: result.stderr ?? "",
     status: result.status ?? 1,
   };
+}
+
+export function gh(
+  args: string[],
+  token: string,
+  repository: string,
+): GhResult {
+  if (ghInvokerForTests !== undefined) {
+    return ghInvokerForTests(args, token, repository);
+  }
+  return ghSpawn(args, token, repository);
 }
 
 function isPullRequestFileLike(value: unknown): value is PullRequestFileLike {

@@ -186,10 +186,10 @@ function skippedAllowedForFleetAdoptionDocJob(
     return false;
   }
   if (eventName === "pull_request") {
-    return scope.outputs?.["workflows-changed"] !== "true";
+    return scope.outputs?.["workflows-changed"] === "false";
   }
   if (eventName === "push" || eventName === "schedule" || eventName === "merge_group") {
-    return scope.outputs?.["run-full-ci"] !== "true";
+    return scope.outputs?.["run-full-ci"] === "false";
   }
   return false;
 }
