@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/osloer-industries/.github/compare/v0.1.16...v0.1.17) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ci-passed:** fleet-adoption skip tolerance and release auto-merge approval ([#91](https://github.com/osloer-industries/.github/issues/91)) ([2ddb22f](https://github.com/osloer-industries/.github/commit/2ddb22fa5f3267052060bee206bbd574f9d7ef10))
+
 ## [0.1.16](https://github.com/osloer-industries/.github/compare/v0.1.15...v0.1.16) (2026-12-14)
 
 
