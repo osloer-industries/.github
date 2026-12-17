@@ -30,25 +30,25 @@ function tempRepo(name: string): string {
   return mkdtempSync(join(tmpdir(), name));
 }
 
-test("stripCodeForProseScan ignores fenced and inline code", () => {
+void test("stripCodeForProseScan ignores fenced and inline code", () => {
   const prose = stripCodeForProseScan("Plain text.\n```\nbest practices\n```\nAlso `best practices`.\n");
   assert.equal(/\bbest practices\b/i.test(prose), false);
 });
 
-test("findingsForFiller uses warnings for phrases and errors for emoji", () => {
+void test("findingsForFiller uses warnings for phrases and errors for emoji", () => {
   const filler = findingsForFiller("Avoid best practices.");
   assert.equal(filler[0]?.severity, "warning");
   const emoji = findingsForFiller("No \u{1F600}");
   assert.equal(emoji[0]?.severity, "error");
 });
 
-test("looksLikeRepoPath rejects globs and placeholders", () => {
+void test("looksLikeRepoPath rejects globs and placeholders", () => {
   assert.equal(looksLikeRepoPath("src/**/*.ts"), false);
   assert.equal(looksLikeRepoPath("src/<name>.ts"), false);
   assert.equal(looksLikeRepoPath(".github/scripts/x.ts"), true);
 });
 
-test("parsePackageScripts fails closed on invalid json", () => {
+void test("parsePackageScripts fails closed on invalid json", () => {
   const repo = tempRepo("pkg-invalid-");
   try {
     writeFileSync(join(repo, "package.json"), "{", "utf8");
@@ -59,7 +59,7 @@ test("parsePackageScripts fails closed on invalid json", () => {
   }
 });
 
-test("findingsForPackageScripts requires manifest when citing scripts", () => {
+void test("findingsForPackageScripts requires manifest when citing scripts", () => {
   const findings = findingsForPackageScripts(
     "Run `npm run ghost`",
     { scriptNames: [], errorFinding: null, citedWithoutManifest: false },
@@ -68,7 +68,7 @@ test("findingsForPackageScripts requires manifest when citing scripts", () => {
   assert.equal(findings[0]?.rule, "npm-script");
 });
 
-test("findingsForPackageScripts skips file runs", () => {
+void test("findingsForPackageScripts skips file runs", () => {
   const findings = findingsForPackageScripts(
     "Run `bun run src/index.ts`",
     { scriptNames: ["check"], errorFinding: null, citedWithoutManifest: false },
@@ -77,12 +77,12 @@ test("findingsForPackageScripts skips file runs", () => {
   assert.deepEqual(findings, []);
 });
 
-test("extractBacktickPaths uses static glob prefix", () => {
+void test("extractBacktickPaths uses static glob prefix", () => {
   const paths = extractBacktickPaths("See `.github/workflows/*.yml`");
   assert.deepEqual(paths.map((p) => p.path), [".github/workflows/"]);
 });
 
-test("findingsForRepoPaths rejects paths outside repo", () => {
+void test("findingsForRepoPaths rejects paths outside repo", () => {
   const repo = tempRepo("paths-");
   try {
     const content = "Use `../../etc/passwd`\n";
@@ -93,19 +93,19 @@ test("findingsForRepoPaths rejects paths outside repo", () => {
   }
 });
 
-test("org block markers and normalization", () => {
+void test("org block markers and normalization", () => {
   const embedded = `${canonicalRaw}\n`;
   assert.ok(extractOrgBlockRegion(embedded));
   const norm = normalizeOrgBlockWhitespace("a\n\n\n\nb");
   assert.equal(norm, "a\n\nb");
 });
 
-test("findingsForOrgWorkflowBlock passes when markers and body match", () => {
+void test("findingsForOrgWorkflowBlock passes when markers and body match", () => {
   const content = `# Title\n\n${canonicalRaw}\n`;
   assert.deepEqual(findingsForOrgWorkflowBlock(content, canonicalRaw), []);
 });
 
-test("lintAgentsMd passes when AGENTS.md embeds marked canonical block", () => {
+void test("lintAgentsMd passes when AGENTS.md embeds marked canonical block", () => {
   const findings = lintAgentsMd({
     repoRoot: resolve(scriptDir, "../.."),
     orgWorkflowBlockPath: orgBlockPath,
@@ -115,7 +115,7 @@ test("lintAgentsMd passes when AGENTS.md embeds marked canonical block", () => {
   assert.deepEqual(errors, []);
 });
 
-test("findingsForForbiddenAgentFiles flags tracked CLAUDE.md", () => {
+void test("findingsForForbiddenAgentFiles flags tracked CLAUDE.md", () => {
   const repo = tempRepo("forbidden-");
   try {
     writeFileSync(join(repo, "CLAUDE.md"), "x\n", "utf8");

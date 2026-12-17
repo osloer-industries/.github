@@ -1,8 +1,9 @@
 name: Reusable — auto-merge low-risk PRs
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
   workflow_call:
     inputs:
       release-app-id:
@@ -21,39 +22,39 @@ on:
         description: Enable auto-merge for Dependabot patch/minor PRs
         type: boolean
         default: true
+      allow-human-prs:
+        description: Enable auto-merge for trusted human authors (after org review + ci-passed)
+        type: boolean
+        default: true
+      reviewer-environment:
+        description: GitHub Environment that holds RELEASE_APP_PRIVATE_KEY (deployment branches main only)
+        type: string
+        default: osloer-reviewer
     secrets:
       RELEASE_APP_PRIVATE_KEY:
-        description: PEM private key for the release GitHub App
+        description: PEM private key for the release GitHub App (prefer environment secret osloer-reviewer)
         required: true
 
 permissions:
   contents: read
   pull-requests: read
+  checks: read
 
 concurrency:
-  group: auto-merge-${{ github.workflow }}-${{ github.ref }}
+  group: auto-merge-${{ github.workflow }}-${{ github.repository }}
   cancel-in-progress: true
 
 jobs:
   auto-merge:
     name: Auto-merge
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.draft == false
+    timeout-minutes: 15
+    environment: ${{ inputs.reviewer-environment || 'osloer-reviewer' }}
     permissions:
       contents: read
       pull-requests: read
+      checks: read
     steps:
-      - name: Dependabot metadata
-        if: >-
-          inputs.allow-dependabot != false &&
-          github.event.pull_request.user.login == 'dependabot[bot]'
-        id: dependabot
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: osloer-industries/.github
@@ -62,29 +63,18 @@ jobs:
           sparse-checkout: |
             .github/scripts/auto-merge.ts
             .github/scripts/auto-merge-eligibility.ts
+            .github/scripts/auto-merge-schedule-runner.ts
+            .github/scripts/auto-merge-repository-preflight.ts
+            .github/scripts/dependabot-auto-merge-preflight.ts
+            .github/scripts/gh-api-paginate.ts
             .github/scripts/release-please-version-gate.ts
+            .github/scripts/json-guards.ts
           sparse-checkout-cone-mode: true
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - name: Check auto-merge eligibility
-        id: auto-merge-eligibility
-        env:
-          AUTO_MERGE_ELIGIBILITY_ONLY: "true"
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          MERGE_METHOD: ${{ inputs.merge-method || 'squash' }}
-          ALLOW_DEPENDABOT: ${{ inputs.allow-dependabot != false }}
-          ALLOW_RELEASE_PRS: ${{ inputs.allow-release-prs != false }}
-          DEPENDABOT_UPDATE_TYPE: ${{ steps.dependabot.outputs.update-type }}
-          DEPENDABOT_DEPENDENCY_GROUP: ${{ steps.dependabot.outputs.dependency-group }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: node reusables/.github/scripts/auto-merge.ts
       - name: Mint osloer-reviewer installation token
-        if: steps.auto-merge-eligibility.outputs.eligible == 'true'
         id: release-app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -95,18 +85,13 @@ jobs:
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
-      - name: Approve and enable auto-merge
-        if: steps.auto-merge-eligibility.outputs.eligible == 'true'
+      - name: Sync auto-merge for open pull requests
         env:
           GITHUB_APP_TOKEN: ${{ steps.release-app-token.outputs.token }}
+          GITHUB_CHECKS_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-          PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           MERGE_METHOD: ${{ inputs.merge-method || 'squash' }}
           ALLOW_DEPENDABOT: ${{ inputs.allow-dependabot != false }}
           ALLOW_RELEASE_PRS: ${{ inputs.allow-release-prs != false }}
-          DEPENDABOT_UPDATE_TYPE: ${{ steps.dependabot.outputs.update-type }}
-          DEPENDABOT_DEPENDENCY_GROUP: ${{ steps.dependabot.outputs.dependency-group }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: node reusables/.github/scripts/auto-merge.ts
+          ALLOW_HUMAN_PRS: ${{ inputs.allow-human-prs != false }}
+        run: node reusables/.github/scripts/auto-merge-schedule-runner.ts

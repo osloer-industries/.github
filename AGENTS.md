@@ -14,7 +14,10 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   deleted tests, lowered thresholds, ignore or suppress comments, `NOSONAR`, exclusions, new lint/Sonar rule
   exceptions or overrides, audit ignores, `--legacy-peer-deps`, or `--force`.
 - SonarCloud issues are resolved only by fixing code, never by marking them false positive or won't-fix.
-- Scripts are TypeScript, never Python; use the repo's runtime and package manager (`engines` / `packageManager`).
+- TypeScript first: write all code, scripts, and tooling in TypeScript (use the repo's runtime and
+  package manager (`engines` / `packageManager`)). Use another language only when absolutely
+  necessary for performance or because a required library exists only there, and justify the
+  exception in the PR. Never Python for repo scripts.
 - `AGENTS.md` is the only agent instruction file; never add `CLAUDE.md` or tool-specific rule files.
 
 ### CI and workflows
@@ -46,12 +49,12 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ## Reusable workflow maintenance (this repository)
 
-- Like `workflow-security.yml`, `agents-md-lint.yml` also lists `pull_request` / `push` to `main` so this repository exercises
-  the reusable without a same-repo `uses: ./…` caller in `ci.yml`.
+- Like `workflow-security.yml`, `agents-md-lint.yml` and `agent-files-guard.yml` also list `pull_request` / `push` to
+  `main` so this repository exercises the reusables without a same-repo `uses: ./…` caller in `ci.yml`.
 - Cross-repo reusable workflows **inline** large TypeScript gates only where checkout is unsafe
   (`.github/scripts/zizmor-thresholds-inline.ts` in `workflow-security.yml`).
 - Workflows that sparse-checkout org scripts (`sonarcloud-zero-issues.yml`, `mutation-changed.yml`, `ci-passed.yml`,
-  `auto-merge.yml`, `agents-md-lint.yml`, `codeql-javascript-typescript.yml`) must checkout at
+  `auto-merge.yml`, `agents-md-lint.yml`, `agent-files-guard.yml`, `codeql-javascript-typescript.yml`) must checkout at
   **`${{ job.workflow_sha }}`** (the commit in the caller’s `uses:` pin; not `github.workflow_sha`, which is the caller
   workflow).
 - CI enforces via `.github/scripts/assert-reusables-script-checkout.ts`; optional manual smoke via
@@ -61,6 +64,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Consumer repositories under **osloer-industries** should embed the block from `.github/agents-org-workflow-block.md`
   at their reusables pin (marker version must match the pin’s block file).
 - TypeScript under `.github/scripts/**` is type-checked and linted via `.github/package.json` (`npm run check` in CI).
+- Module graph: `.github/.dependency-cruiser.ts` and `.github/scripts/lint-deps.ts` (auto-discovered TypeScript
+  config; exercised via `.github/package.json` `npm run check`).
 - Unit tests use **`node --test`** on Node 24; use **`--experimental-strip-types`** only where already used in this
   repository.
 - Do not edit org rulesets, repository settings, or consumer repos from this repository unless explicitly asked.
@@ -98,8 +103,12 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Canonical script: `.github/scripts/auto-merge.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`Auto-merge`**.
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`Auto-merge unit tests`).
-- Uses `gh pr merge --auto` only (never direct merge). Caller must use `pull_request`, not `pull_request_target`.
-- Dependabot PRs need `RELEASE_APP_PRIVATE_KEY` as a Dependabot secret when the workflow runs on Dependabot branches.
+- Uses `gh pr merge --auto` only (never direct merge). Trusted triggers are `schedule` / `workflow_dispatch` / `workflow_call`
+  on refs allowed into `osloer-reviewer` — never `pull_request`, `pull_request_review`, `repository_dispatch`,
+  `pull_request_target`, or `workflow_run`.
+- `RELEASE_APP_PRIVATE_KEY` lives only in GitHub Environment **`osloer-reviewer`** (deployment branches `main` only) on
+  auto-merge and release-please jobs — not in repository, org, or Dependabot secrets (see ADR 0013 /
+  [typescript-node-template#204](https://github.com/osloer-industries/typescript-node-template/issues/204)).
 - Release Please: gate in `.github/scripts/release-please-version-gate.ts` (manifest patch/minor only; no breaking
   markers; major bumps → label `release:major-hold` for manual merge — majors never auto-merge).
 - Org rulesets should require only **`ci-passed`**; auto-merge completes once that check (and any other required checks)
@@ -132,6 +141,16 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Canonical script: `.github/scripts/run-mutation-changed.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`Mutation`** (override with `job-name`).
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`Mutation changed unit tests`).
+
+## Agent file guard (ADR 0010)
+
+- Workflow: `.github/workflows/agent-files-guard.yml` (`workflow_call` plus `pull_request` / `push` to `main` on this
+  repository).
+- Canonical script: `.github/scripts/agent-files-guard.ts` (deny list, built-in `**/.agents/skills/**` exception,
+  `.github/agent-files.allow` opt-in contract aligned with the template).
+- Stable job check name: **`agent-files` / `Agent file guard`** (job id `agent-files`; override display name only via
+  caller workflow job `name:` if needed).
+- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Agent file guard unit tests`).
 
 ## AGENTS.md lint (fleet desloppify)
 

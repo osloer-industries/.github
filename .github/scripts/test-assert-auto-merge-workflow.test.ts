@@ -8,7 +8,7 @@ const SCRIPT = fileURLToPath(
 );
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-test("assert-auto-merge-workflow contract passes on repository workflows", () => {
+void test("assert-auto-merge-workflow contract passes on repository workflows", () => {
   const result = spawnSync(
     process.execPath,
     ["--experimental-strip-types", SCRIPT],

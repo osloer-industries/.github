@@ -60,12 +60,13 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `sonarqube-cloud-node.yml` | Analyze | `pull_request`, `push` to default branch |
 | `sonarcloud-zero-issues.yml` | SonarCloud zero open issues | `pull_request` (all base branches — no `branches:` filter) |
 | `node-npm-quality.yml` | Quality (override with `job-name`) | `pull_request`, `push` to default branch |
-| `mutation-changed.yml` | Mutation (override with `job-name`) | `pull_request`, `push` to default branch |
+| `mutation-changed.yml` | Mutation (override with `job-name`) | `pull_request`, `push` to default branch, `merge_group` (`checks_requested`) on the caller CI workflow |
 | `node-setup-smoke.yml` | Setup smoke (matrix) | `pull_request`, `push` to default branch |
 | `workflow-security.yml` | Workflow security (actionlint + zizmor) | `pull_request`, `push` to default branch |
-| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `pull_request` (types: opened, synchronize, reopened, ready_for_review) |
+| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `schedule` (every 10 minutes), `workflow_dispatch`, `workflow_call` |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
+| `agent-files-guard.yml` | Agent file guard (`agent-files` job) | `pull_request`, `push` to default branch |
 
 ### Reusable workflow inputs (workflow security)
 
@@ -108,8 +109,25 @@ Allowed values match the pinned `zizmor-action` (`informational`, `low`, `medium
 | `codeql-javascript-typescript.yml` | `code-scanning-upload` | `true` | When `false`, skips Code Scanning upload (no GHAS required); SARIF artifact + security gate |
 | `codeql-javascript-typescript.yml` | `fail-on-sarif-level` | `error` | With `code-scanning-upload: false`, fail on security-tagged SARIF at this level or above |
 | `codeql-javascript-typescript.yml` | `source-root` | *(empty)* | Optional directory passed to CodeQL init as `source-root`; empty analyzes from the repository root |
+| `agent-files-guard.yml` | `allow-file` | `.github/agent-files.allow` | Opt-in list path (Git glob pathspec per line + non-empty `# reason:` text) |
 
 Callers that previously passed full shell commands should switch to npm script names only (for example `check-npm-script: check` instead of `check-command: npm run check`).
+
+### Agent file guard (ADR 0010)
+
+Org-wide rule: agent session directories, per-tool instruction files, and `*.local.md` must not be tracked unless the repository lists the path in `.github/agent-files.allow` with a Git **glob pathspec** (same rules as the deny list: `**/` for any depth, no leading slash) and a **non-empty** `# reason:` explanation. The reusable always allows `**/.agents/skills/**` (Agent Skills standard). See the template [ADR 0010](https://github.com/osloer-industries/typescript-node-template/blob/main/docs/adr/0010-agent-and-local-files-not-committed.md).
+
+```yaml
+  agent-files:
+    uses: osloer-industries/.github/.github/workflows/agent-files-guard.yml@REUSABLES_SHA # v0.x.y
+
+  ci-passed:
+    needs:
+      # …other jobs…
+      - agent-files
+```
+
+Stable required check name for org rulesets: **`agent-files` / `Agent file guard`** (job id `agent-files`, display name `Agent file guard`).
 
 ### Package manager (`npm` vs `bun`)
 
@@ -140,7 +158,7 @@ jobs:
 
 Omit `package-manager` (or set `npm`) to keep existing npm behavior unchanged.
 
-This repository's [`ci.yml`](.github/workflows/ci.yml) exercise **npm and bun** via mirrored steps aligned with `node-npm-quality.yml` and `node-setup-smoke.yml` on `test-fixtures/package-manager-smoke/{npm,bun}` (`github.sha` substitutes for `job.workflow_sha` when testing the current commit). Same-repo `workflow_call` with `uses: ./…` fails zizmor `self-repository`; `${{ github.sha }}` in `uses:` fails actionlint — so **Sonar zero open issues** is an **inlined** job in `ci.yml`, and **auto-merge** lists `pull_request` on the reusable workflow (no thin caller).
+This repository's [`ci.yml`](.github/workflows/ci.yml) exercise **npm and bun** via mirrored steps aligned with `node-npm-quality.yml` and `node-setup-smoke.yml` on `test-fixtures/package-manager-smoke/{npm,bun}` (`github.sha` substitutes for `job.workflow_sha` when testing the current commit). Same-repo `workflow_call` with `uses: ./…` fails zizmor `self-repository`; `${{ github.sha }}` in `uses:` fails actionlint — so **Sonar zero open issues** is an **inlined** job in `ci.yml`, and **auto-merge** is triggered directly on the reusable workflow via `schedule` / `workflow_dispatch` (no thin caller).
 
 ## Caller examples
 
@@ -307,7 +325,7 @@ jobs:
 
 ### Release Please
 
-**osloer-industries/.github (this repo):** use the osloer-reviewer GitHub App so release PRs run CI (PRs created with `GITHUB_TOKEN` do not, and that path needs the “Allow GitHub Actions to create and approve pull requests” setting). Maintain `vars.OSLOER_RELEASE_APP_ID` and repository secret `RELEASE_APP_PRIVATE_KEY` (PEM for the app). Install the app on the org with **Contents**, **Workflows**, and **Pull requests** read and write. A maintainer merges the Release Please PR when checks are green; the merge tags the release.
+**osloer-industries/.github (this repo):** use the osloer-reviewer GitHub App so release PRs run CI (PRs created with `GITHUB_TOKEN` do not, and that path needs the “Allow GitHub Actions to create and approve pull requests” setting). Maintain `vars.OSLOER_RELEASE_APP_ID` and environment **`osloer-reviewer`** secret `RELEASE_APP_PRIVATE_KEY` (PEM for the app; deployment branches **main** only). Install the app on the org with **Contents**, **Workflows**, and **Pull requests** read and write. A maintainer merges the Release Please PR when checks are green; the merge tags the release.
 
 This repository does not use a `release.yml` caller with `uses: ./…` (that form passes actionlint but fails zizmor `self-repository`; the `$/…` form fails actionlint and is not valid on GitHub today). Like [`workflow-security.yml`](.github/workflows/workflow-security.yml), [`release-please.yml`](.github/workflows/release-please.yml) also lists `push` to `main` and runs the release job in-repo.
 
@@ -512,24 +530,39 @@ When a reusables pin bumps the block version, update the marked region (and mark
 
 Approves and enables **auto-merge** (`gh pr merge --auto` only — merges complete after required checks are green) for low-risk pull requests via the **osloer-reviewer** GitHub App. The reusable workflow does **not** check out pull request code and does **not** use `pull_request_target`.
 
+**Repository safety preflight (required):** before any approval or `gh pr merge --auto`, the workflow verifies that the repository default branch **requires the `ci-passed` status check** (ruleset or branch protection, read with `GITHUB_TOKEN`). If `ci-passed` is not required, the job logs a clear notice and **exits successfully without enabling auto-merge**, because GitHub could merge immediately once auto-merge is turned on.
+
+**Trusted triggers only (ADR 0013):** the job runs on a **10-minute `schedule`** and **`workflow_dispatch`**, never on `pull_request`, `pull_request_review`, `repository_dispatch`, `workflow_run`, or `pull_request_target`. Each run lists **open** pull requests via the API and applies the same eligibility rules. When a pull request stops being eligible, the workflow calls `gh pr merge --disable-auto`. Expect up to ~10–15 minutes of latency after `ci-passed` turns green or reviews land.
+
+**`RELEASE_APP_PRIVATE_KEY`:** the auto-merge job declares **`environment: osloer-reviewer`** (override with workflow_call input `reviewer-environment`). Store the PEM only in that environment (deployment branches **main** only). Do **not** keep a repository, organization, or Dependabot copy of the key — same-repo `pull_request` runs must see length **0** for `secrets.RELEASE_APP_PRIVATE_KEY`.
+
 **Eligibility (skipped cleanly when not met):**
 
-- **Dependabot** (`github.event.pull_request.user.login == 'dependabot[bot]'`): `dependabot/fetch-metadata` update type `version-update:semver-patch` or `version-update:semver-minor` only — **majors never auto-merge** (wait for a human). Patch/minor updates in the Dependabot group `osloer-reusables` follow the same rule.
-- **Release Please** (`osloer-reviewer[bot]`, head ref `release-please--*`, file allowlist): only `CHANGELOG.md`, `**/CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `package-lock.json`, and `version.txt`; `package.json` / `package-lock.json` diffs must touch the `version` field only (verified via the pull request files API).
-- **Release Please semver gate:** reads the `.release-please-manifest.json` diff per component (patch/minor only). Skips auto-merge when the major version increases, when the PR body or CHANGELOG diff contains `BREAKING CHANGE` or `⚠ BREAKING CHANGES` (including pre-1.0 releases where breaking changes bump minor), or when the manifest cannot be parsed (fail closed). Those PRs stay open and Release Please keeps updating them; the workflow applies label **`release:major-hold`** once (or posts a comment if labeling fails) so maintainers merge majors manually. Patch/minor releases without breaking markers still auto-merge.
+- **Trusted human** (`tn819`, including Cursor cloud agents that push as that login; `allow-human-prs: true`): **does not** self-approve. Enables squash auto-merge only when (1) the latest review from **`osloer-reviewer[bot]`** is `APPROVED`, and (2) a completed check run named **`ci-passed`** on the current head commit has `conclusion: success`. **`greptile-apps[bot]`** approvals are intentionally **not** qualifying — Greptile is advisory; the org merge app is the controlled trust anchor and matches branch-protection review intent.
+- **Dependabot** (`github.event.pull_request.user.login == 'dependabot[bot]'`): only `version-update:semver-patch` or `version-update:semver-minor` — **majors never auto-merge**. **Grouped updates** scan every commit message on the branch; if **any** dependency in the group is a major semver bump, auto-merge is refused. **Mixed-author or tampered branches** (non-Dependabot commits, a non-Dependabot committer, or unsigned commits on the Dependabot branch) skip metadata fetch and auto-merge without failing the job. **Cooldown** is enforced in each repo’s `dependabot.yml` (`minimum release age`); the org typescript-node-template defaults are major **30** days, minor **7** days, patch **3** days (and default group **7** days). The reusable workflow does not duplicate that policy because release age is not available reliably from the GitHub API without extra secrets.
+- **Release Please** (`osloer-reviewer[bot]`, head ref `release-please--*`, file allowlist): only `CHANGELOG.md`, `**/CHANGELOG.md`, `.release-please-manifest.json`, `package.json`, `package-lock.json`, and `version.txt`; `package.json` / `package-lock.json` diffs must touch the `version` field only (verified via the pull request files API). The release app **does not** approve its own pull requests (GitHub rejects self-approval); eligible release PRs enable auto-merge directly after the semver gate.
+- **Release Please semver gate:** patch and minor bumps on **1.0.0 and later** auto-merge when there are no breaking markers. **Pre-1.0 minors always need a human** (only pre-1.0 **patch** releases auto-merge). Skips auto-merge when the major version increases, when the PR body or CHANGELOG diff contains `BREAKING CHANGE` or `⚠ BREAKING CHANGES`, or when the manifest cannot be parsed (fail closed). Major or breaking releases get label **`release:major-hold`** once (or a comment if labeling fails).
 
-Configure `vars` with the app ID (for example `OSLOER_RELEASE_APP_ID`) and repository secret `RELEASE_APP_PRIVATE_KEY` (PEM). For Dependabot branches, add the same secret as a **Dependabot secret** so workflows on `dependabot/*` can mint the installation token.
+**Repository settings (fleet standard):**
+
+1. **Settings → General → Pull Requests:** enable **Allow auto-merge** and **Allow squash merging**; disable merge commits and rebase merging unless the repo has a documented exception (consumers should use **`merge-method: squash`**).
+2. **Rulesets / branch protection:** require the **`ci-passed`** check on the default branch (only that aggregate check).
+3. **Variables / environment:** `vars.OSLOER_RELEASE_APP_ID` and GitHub Environment **`osloer-reviewer`** with secret `RELEASE_APP_PRIVATE_KEY` (PEM, deployment branches **main** only). Release Please uses the same environment on [`release-please.yml`](.github/workflows/release-please.yml).
+
+**Thin caller (required for consumers):** the reusable’s built-in `schedule` runs only in `osloer-industries/.github`. Consumer repos must add a local wrapper that calls `workflow_call` from `schedule` / `workflow_dispatch` on `main` (never from `pull_request`):
 
 ```yaml
 name: Auto-merge
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
   pull-requests: read
+  checks: read
 
 concurrency:
   group: auto-merge-${{ github.workflow }}-${{ github.ref }}
@@ -537,18 +570,23 @@ concurrency:
 
 jobs:
   auto-merge:
-    if: github.event.pull_request.draft == false
     uses: osloer-industries/.github/.github/workflows/auto-merge.yml@REUSABLES_SHA # v0.x.y
     with:
       release-app-id: ${{ vars.OSLOER_RELEASE_APP_ID }}
       merge-method: squash
       allow-release-prs: true
       allow-dependabot: true
+      allow-human-prs: true
+      reviewer-environment: osloer-reviewer
     secrets:
       RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 ```
 
-`merge-method` is `squash` (default), `merge`, or `rebase`. This repository’s [`.github/workflows/auto-merge.yml`](.github/workflows/auto-merge.yml) direct `pull_request` trigger inherits the same `squash` default via the `MERGE_METHOD` expression fallback when callers omit `merge-method`.
+Pass `secrets.RELEASE_APP_PRIVATE_KEY` only when the caller job runs on a ref allowed into `osloer-reviewer` (typically `push` / `schedule` on `main`). The environment secret is what the mint step reads after Phase 1 fleet setup.
+
+Do **not** dispatch `auto-merge-ci-passed` from `ci-passed` on `pull_request` — remove those steps when bumping the reusables pin.
+
+`merge-method` is `squash` (default), `merge`, or `rebase`. This repository’s [`.github/workflows/auto-merge.yml`](.github/workflows/auto-merge.yml) uses the same defaults via `workflow_call` inputs when consumers omit overrides.
 
 Rely on org rulesets / branch protection **required status checks** so auto-merge does not complete until every gate is green. In practice register only **`ci-passed`** as required (see below); auto-merge then waits for that single aggregate check.
 
@@ -565,8 +603,10 @@ Run quality/tests, workflow-security, CodeQL, SonarCloud zero-open-issues, and a
 | Job | May be `skipped` when |
 | --- | --- |
 | `sonar-zero-open-issues` | non–`pull_request` events (PR-only caller job) |
+| `sonar-analyze` | `merge_group` only (queue commits skip PR-oriented Sonar analyse; CodeQL and tests still run) |
 | `codeql` | `pull_request` when `run-codeql` is `false` (docs/config-only); always on `push` / `schedule` / `merge_group` when `run-full-ci` |
 | `workflow-security` | job-level `if` skipped the run (no workflow file changes) |
+| `fleet-adoption-doc` | `pull_request` when `workflows-changed` is `false`; `push` / `schedule` / `merge_group` when `run-full-ci` is `false` |
 | Heavy jobs (`quality`, scanners, …) | `ci-paths-scope` output `run-full-ci` is `false` (docs-only PR) |
 
 **Org rulesets:** require only the check **`ci-passed`**. Do not list individual scanner jobs as required.
@@ -582,6 +622,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
   schedule:
     - cron: "17 3 * * 1"
 
@@ -628,7 +670,9 @@ jobs:
 
   sonar-analyze:
     needs: ci-paths-scope
-    if: needs.ci-paths-scope.outputs.run-full-ci == 'true'
+    if: |
+      needs.ci-paths-scope.outputs.run-full-ci == 'true' &&
+      github.event_name != 'merge_group'
     uses: osloer-industries/.github/.github/workflows/sonarqube-cloud-node.yml@REUSABLES_SHA # v0.x.y
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -664,6 +708,27 @@ jobs:
 ```
 
 This repository’s [`ci.yml`](.github/workflows/ci.yml) ends with an **inlined** `ci-passed` job (same `ci-passed-gate.ts` logic). [`workflow-security.yml`](.github/workflows/workflow-security.yml) still lists `pull_request` / `push` here so the gate runs on every change to this repository without a same-repo `workflow_call`.
+
+### Merge queue (`merge_group`)
+
+[GitHub merge queues](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue) run CI on temporary `gh-readonly-queue/*` refs before merging. Opt in on the **caller** `ci.yml`:
+
+```yaml
+on:
+  merge_group:
+    types: [checks_requested]
+```
+
+In the repository **ruleset** (or branch protection) merge-queue settings, list **`ci-passed`** as a required check—the aggregate job name your workflow exposes (for example `ci-passed / ci-passed` when the workflow and job share that name).
+
+Behaviour with these reusables:
+
+- **Mutation** (`mutation-changed.yml`): changed-file mutation runs on `merge_group`, diffing `github.event.merge_group.base_sha`…`head_sha` (same as pull requests).
+- **SonarCloud zero open issues**: remains pull-request-only; the gate allows it to be `skipped` on `merge_group`.
+- **Sonar analyse** (`sonarqube-cloud-node.yml`): skip the caller job on `merge_group` (see the `sonar-analyze` `if:` in the CI example above). `ci-passed-gate` allows that skip **only** on `merge_group`.
+- **CodeQL, tests, quality, workflow-security**: keep running when `run-full-ci` is true (CodeQL is always on for non–`pull_request` events, including `merge_group`).
+
+This repository’s own [`ci.yml`](.github/workflows/ci.yml) lists `merge_group` so the inlined `ci-passed` gate is exercised on queue commits.
 
 ### Workflow security (actionlint + zizmor)
 

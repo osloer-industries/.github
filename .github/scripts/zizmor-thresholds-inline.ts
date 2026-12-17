@@ -15,6 +15,12 @@ const MARKER = "ZIZMOR_THRESHOLDS_INLINE";
 const INLINE_INDENT = "          ";
 const HEREDOC_TARGET = `cat <<'${MARKER}' >"$VALIDATE_TS"`;
 
+const REGEXP_METACHAR = /[.*+?^${}()|[\]\\]/g;
+
+function escapeForRegExp(text: string): string {
+  return text.replace(REGEXP_METACHAR, String.raw`\$&`);
+}
+
 function canonicalBody(): string {
   let text = readFileSync(CANONICAL, { encoding: "utf-8" });
   const lines = text.split("\n");
@@ -24,7 +30,7 @@ function canonicalBody(): string {
   while (lines.length > 0 && !lines[0]?.trim()) {
     lines.shift();
   }
-  while (lines.length > 0 && !lines[lines.length - 1]?.trim()) {
+  while (lines.length > 0 && !lines.at(-1)?.trim()) {
     lines.pop();
   }
   return `${lines.join("\n")}\n`;
@@ -37,31 +43,18 @@ function indentScript(body: string): string {
     .join("\n");
 }
 
-function extractInlineBody(workflowPath: string = WORKFLOW): string {
-  const content = readFileSync(workflowPath, { encoding: "utf-8" });
-  const escapedTarget = HEREDOC_TARGET.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(
-    `^[ \\t]*${escapedTarget}\\n` +
-      "([\\s\\S]*?)" +
-      `^[ \\t]*${MARKER}[ \\t]*\\n`,
-    "m",
-  );
-  const match = pattern.exec(content);
-  if (!match) {
-    throw new Error(
-      `Inline validator marker <<'${MARKER}' not found in ${workflowPath}`,
-    );
+function trimBlankEdges(lines: string[]): string[] {
+  let out = [...lines];
+  while (out.length > 0 && !out[0]?.trim()) {
+    out = out.slice(1);
   }
-  let lines = match[1].split("\n");
-  while (lines.length > 0 && !lines[0]?.trim()) {
-    lines.shift();
+  while (out.length > 0 && !out.at(-1)?.trim()) {
+    out = out.slice(0, -1);
   }
-  while (lines.length > 0 && !lines[lines.length - 1]?.trim()) {
-    lines.pop();
-  }
-  if (lines.length === 0) {
-    return "";
-  }
+  return out;
+}
+
+function stripWorkflowIndent(lines: string[]): string[] {
   const stripped: string[] = [];
   for (const line of lines) {
     if (!line.trim()) {
@@ -75,13 +68,36 @@ function extractInlineBody(workflowPath: string = WORKFLOW): string {
     }
     stripped.push(line.slice(INLINE_INDENT.length));
   }
-  while (stripped.length > 0 && !stripped[0]?.trim()) {
-    stripped.shift();
+  return trimBlankEdges(stripped);
+}
+
+function matchHerdocBody(content: string, workflowPath: string): string[] {
+  const escapedTarget = escapeForRegExp(HEREDOC_TARGET);
+  const pattern = new RegExp(
+    String.raw`^[ \t]*` +
+      escapedTarget +
+      String.raw`\n([\s\S]*?)^[ \t]*` +
+      escapeForRegExp(MARKER) +
+      String.raw`[ \t]*\n`,
+    "m",
+  );
+  const match = pattern.exec(content);
+  if (!match) {
+    throw new Error(
+      `Inline validator marker <<'${MARKER}' not found in ${workflowPath}`,
+    );
   }
-  while (stripped.length > 0 && !stripped[stripped.length - 1]?.trim()) {
-    stripped.pop();
+  const body = match[1] ?? "";
+  return trimBlankEdges(body.split("\n"));
+}
+
+function extractInlineBody(workflowPath: string = WORKFLOW): string {
+  const content = readFileSync(workflowPath, { encoding: "utf-8" });
+  const lines = matchHerdocBody(content, workflowPath);
+  if (lines.length === 0) {
+    return "";
   }
-  return `${stripped.join("\n")}\n`;
+  return `${stripWorkflowIndent(lines).join("\n")}\n`;
 }
 
 function assertInlineMatchesCanonical(): void {
@@ -97,25 +113,29 @@ function assertInlineMatchesCanonical(): void {
   }
 }
 
+const INSERT_AFTER_STEP =
+  /(- name: Validate zizmor min severity and confidence\n {8}env:\n {10}ZIZMOR_MIN_SEVERITY: \$\{\{ inputs\.min-severity \}\}\n {10}ZIZMOR_MIN_CONFIDENCE: \$\{\{ inputs\.min-confidence \}\}\n {8}run: \|\n {10}set -euo pipefail\n {10}VALIDATE_TS="\$\(mktemp --suffix=\.mts\)"\n {10}trap 'rm -f "\$VALIDATE_TS"' EXIT\n)/;
+
 function writeInlineIntoWorkflow(): void {
   const body = indentScript(canonicalBody().replace(/\n$/, ""));
   const content = readFileSync(WORKFLOW, { encoding: "utf-8" });
-  const escapedTarget = HEREDOC_TARGET.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedTarget = escapeForRegExp(HEREDOC_TARGET);
   const pattern = new RegExp(
-    `(^[ \\t]*${escapedTarget}\\n)` +
-      "[\\s\\S]*?" +
-      `(^[ \\t]*${MARKER}[ \\t]*\\n)`,
+    String.raw`(^[ \t]*` +
+      escapedTarget +
+      String.raw`\n)[\s\S]*?(^[ \t]*` +
+      escapeForRegExp(MARKER) +
+      String.raw`[ \t]*\n)`,
     "m",
   );
   const updated = content.replace(pattern, `$1${body}\n$2`);
   if (updated === content) {
-    const insertAfter =
-      /(- name: Validate zizmor min severity and confidence\n        env:\n          ZIZMOR_MIN_SEVERITY: \$\{\{ inputs\.min-severity \}\}\n          ZIZMOR_MIN_CONFIDENCE: \$\{\{ inputs\.min-confidence \}\}\n        run: \|\n          set -euo pipefail\n          VALIDATE_TS="\$\(mktemp --suffix=\.mts\)"\n          trap 'rm -f "\$VALIDATE_TS"' EXIT\n)/;
+    const insertAfter = INSERT_AFTER_STEP;
     const block =
-      `$1          cat <<'${MARKER}' >"$VALIDATE_TS"\n` +
+      `$1${INLINE_INDENT}cat <<'${MARKER}' >"$VALIDATE_TS"\n` +
       `${body}\n` +
-      `          ${MARKER}\n` +
-      `          node --experimental-strip-types "$VALIDATE_TS"\n`;
+      `${INLINE_INDENT}${MARKER}\n` +
+      `${INLINE_INDENT}node --experimental-strip-types "$VALIDATE_TS"\n`;
     const withBlock = content.replace(insertAfter, block);
     if (withBlock === content) {
       console.error(

@@ -12,10 +12,19 @@ export type PackageManager = "npm" | "bun";
 
 const ALLOWED: readonly PackageManager[] = ["npm", "bun"];
 
+function isPackageManager(value: string): value is PackageManager {
+  for (const entry of ALLOWED) {
+    if (entry === value) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function parsePackageManager(raw: string | undefined): PackageManager {
   const value = (raw ?? "").trim();
-  if ((ALLOWED as readonly string[]).includes(value)) {
-    return value as PackageManager;
+  if (isPackageManager(value)) {
+    return value;
   }
   throw new Error(
     `Invalid package-manager "${value}". Allowed values: ${ALLOWED.join(", ")}.`,
