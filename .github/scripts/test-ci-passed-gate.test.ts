@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   findNeedsFailures,
@@ -81,6 +82,67 @@ void test("allows workflow-security skipped when workflows unchanged", () => {
   };
   assert.deepEqual(findNeedsFailures(needs, "pull_request"), []);
   assert.deepEqual(findNeedsFailures(needs, "push"), []);
+});
+
+interface FleetAdoptionDocCase {
+  label: string;
+  eventName: string;
+  scopeOutputs: Record<string, string>;
+  expectedFailures: string[];
+}
+
+function isFleetAdoptionDocCase(value: unknown): value is FleetAdoptionDocCase {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const record = value;
+  const label = Reflect.get(record, "label");
+  const eventName = Reflect.get(record, "eventName");
+  const scopeOutputs = Reflect.get(record, "scopeOutputs");
+  const expectedFailures = Reflect.get(record, "expectedFailures");
+  if (typeof label !== "string" || typeof eventName !== "string") {
+    return false;
+  }
+  if (typeof scopeOutputs !== "object" || scopeOutputs === null) {
+    return false;
+  }
+  for (const outputValue of Object.values(scopeOutputs)) {
+    if (typeof outputValue !== "string") {
+      return false;
+    }
+  }
+  if (!Array.isArray(expectedFailures) || !expectedFailures.every((entry) => typeof entry === "string")) {
+    return false;
+  }
+  return true;
+}
+
+function loadFleetAdoptionDocCases(): FleetAdoptionDocCase[] {
+  const raw = readFileSync(
+    new URL("./fixtures/ci-passed-fleet-adoption-doc-cases.json", import.meta.url),
+    "utf8",
+  );
+  const parsed: unknown = JSON.parse(raw);
+  assert.ok(Array.isArray(parsed));
+  const cases: FleetAdoptionDocCase[] = [];
+  for (const entry of parsed) {
+    assert.ok(isFleetAdoptionDocCase(entry));
+    cases.push(entry);
+  }
+  return cases;
+}
+
+void test("fleet-adoption-doc skipped only when ci-paths-scope outputs explicitly opt out", () => {
+  for (const { label, eventName, scopeOutputs, expectedFailures } of loadFleetAdoptionDocCases()) {
+    const needs: Record<string, { result: string; outputs?: Record<string, string> }> = {
+      "ci-paths-scope": { result: "success", outputs: scopeOutputs },
+      "fleet-adoption-doc": { result: "skipped" },
+    };
+    if (expectedFailures.length === 0) {
+      needs.quality = { result: "success" };
+    }
+    assert.deepEqual(findNeedsFailures(needs, eventName), expectedFailures, label);
+  }
 });
 
 void test("allows upstream jobs skipped on docs-only scope", () => {
