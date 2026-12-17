@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Fail closed unless every entry in the GitHub Actions `needs` context is result success.
- * Selective `skipped` results are allowed for event-scoped jobs, workflow-only gates, docs-only CI, CodeQL off PRs, and sonar-analyze on merge_group only.
+ * Selective `skipped` results are allowed for event-scoped jobs, workflow-only gates, fleet-adoption-doc path scope, docs-only CI, CodeQL off PRs, and sonar-analyze on merge_group only.
  */
 
 import { fileURLToPath } from "node:url";
@@ -13,6 +13,7 @@ export const DEFAULT_SONAR_ZERO_ISSUES_JOB_ID = "sonar-zero-open-issues";
 export const DEFAULT_SONAR_ANALYZE_JOB_ID = "sonar-analyze";
 export const DEFAULT_CODEQL_JOB_ID = "codeql";
 export const DEFAULT_WORKFLOW_SECURITY_JOB_ID = "workflow-security";
+export const DEFAULT_FLEET_ADOPTION_DOC_JOB_ID = "fleet-adoption-doc";
 export const DEFAULT_CI_PATHS_SCOPE_JOB_ID = "ci-paths-scope";
 export const DEFAULT_CI_PASSED_JOB_ID = "ci-passed";
 
@@ -170,6 +171,29 @@ function skippedAllowedForWorkflowSecurityJob(
   return jobId === workflowSecurityJobId;
 }
 
+function skippedAllowedForFleetAdoptionDocJob(
+  jobId: string,
+  eventName: string | undefined,
+  needs: NeedsMap,
+  ciPathsScopeJobId: string,
+  fleetAdoptionDocJobId: string,
+): boolean {
+  if (jobId !== fleetAdoptionDocJobId) {
+    return false;
+  }
+  const scope = needs[ciPathsScopeJobId];
+  if (scope?.result !== "success") {
+    return false;
+  }
+  if (eventName === "pull_request") {
+    return scope.outputs?.["workflows-changed"] === "false";
+  }
+  if (eventName === "push" || eventName === "schedule" || eventName === "merge_group") {
+    return scope.outputs?.["run-full-ci"] === "false";
+  }
+  return false;
+}
+
 function skippedAllowedForWorkflowOnlySonarJobs(
   jobId: string,
   eventName: string | undefined,
@@ -215,6 +239,13 @@ function skippedResultAllowed(context: SkippedResultContext): boolean {
     skippedAllowedForSonarAnalyzeOnMergeGroup(jobId, eventName) ||
     skippedAllowedForCodeqlJob(jobId, eventName, jobIds.codeqlJobId, needs, jobIds.ciPathsScopeJobId) ||
     skippedAllowedForWorkflowSecurityJob(jobId, jobIds.workflowSecurityJobId) ||
+    skippedAllowedForFleetAdoptionDocJob(
+      jobId,
+      eventName,
+      needs,
+      jobIds.ciPathsScopeJobId,
+      jobIds.fleetAdoptionDocJobId,
+    ) ||
     skippedAllowedForWorkflowOnlySonarJobs(
       jobId,
       eventName,
@@ -235,6 +266,7 @@ export interface CiPassedGateJobIds {
   sonarZeroIssuesJobId: string;
   codeqlJobId: string;
   workflowSecurityJobId: string;
+  fleetAdoptionDocJobId: string;
   ciPathsScopeJobId: string;
   ciPassedJobId: string;
 }
@@ -243,6 +275,7 @@ export function parseCiPassedGateJobIds(env: {
   sonarZeroIssuesJob?: string;
   codeqlJob?: string;
   workflowSecurityJob?: string;
+  fleetAdoptionDocJob?: string;
   ciPathsScopeJob?: string;
   ciPassedJob?: string;
 }): CiPassedGateJobIds {
@@ -258,6 +291,11 @@ export function parseCiPassedGateJobIds(env: {
       DEFAULT_WORKFLOW_SECURITY_JOB_ID,
       "WORKFLOW_SECURITY_JOB",
     ),
+    fleetAdoptionDocJobId: parseSingleJobIdEnv(
+      env.fleetAdoptionDocJob,
+      DEFAULT_FLEET_ADOPTION_DOC_JOB_ID,
+      "FLEET_ADOPTION_DOC_JOB",
+    ),
     ciPathsScopeJobId: parseSingleJobIdEnv(
       env.ciPathsScopeJob,
       DEFAULT_CI_PATHS_SCOPE_JOB_ID,
@@ -271,19 +309,27 @@ export function parseCiPassedGateJobIds(env: {
   };
 }
 
+function resolveCiPassedGateJobIds(
+  sonarZeroIssuesJobId: string,
+  partial: Partial<CiPassedGateJobIds>,
+): CiPassedGateJobIds {
+  return {
+    sonarZeroIssuesJobId,
+    codeqlJobId: partial.codeqlJobId ?? DEFAULT_CODEQL_JOB_ID,
+    workflowSecurityJobId: partial.workflowSecurityJobId ?? DEFAULT_WORKFLOW_SECURITY_JOB_ID,
+    fleetAdoptionDocJobId: partial.fleetAdoptionDocJobId ?? DEFAULT_FLEET_ADOPTION_DOC_JOB_ID,
+    ciPathsScopeJobId: partial.ciPathsScopeJobId ?? DEFAULT_CI_PATHS_SCOPE_JOB_ID,
+    ciPassedJobId: partial.ciPassedJobId ?? DEFAULT_CI_PASSED_JOB_ID,
+  };
+}
+
 export function findNeedsFailures(
   needs: NeedsMap,
   eventName?: string,
   sonarZeroIssuesJobId: string = DEFAULT_SONAR_ZERO_ISSUES_JOB_ID,
   jobIds: Partial<CiPassedGateJobIds> = {},
 ): string[] {
-  const resolved: CiPassedGateJobIds = {
-    sonarZeroIssuesJobId,
-    codeqlJobId: jobIds.codeqlJobId ?? DEFAULT_CODEQL_JOB_ID,
-    workflowSecurityJobId: jobIds.workflowSecurityJobId ?? DEFAULT_WORKFLOW_SECURITY_JOB_ID,
-    ciPathsScopeJobId: jobIds.ciPathsScopeJobId ?? DEFAULT_CI_PATHS_SCOPE_JOB_ID,
-    ciPassedJobId: jobIds.ciPassedJobId ?? DEFAULT_CI_PASSED_JOB_ID,
-  };
+  const resolved = resolveCiPassedGateJobIds(sonarZeroIssuesJobId, jobIds);
 
   const failures: string[] = [];
   const entries = Object.entries(needs);
@@ -330,6 +376,7 @@ export function runCiPassedGate(
     sonarZeroIssuesJob?: string;
     codeqlJob?: string;
     workflowSecurityJob?: string;
+    fleetAdoptionDocJob?: string;
     ciPathsScopeJob?: string;
     ciPassedJob?: string;
   } = {};
@@ -341,6 +388,9 @@ export function runCiPassedGate(
   }
   if (extraJobIds.workflowSecurityJobId !== undefined) {
     jobIdEnv.workflowSecurityJob = extraJobIds.workflowSecurityJobId;
+  }
+  if (extraJobIds.fleetAdoptionDocJobId !== undefined) {
+    jobIdEnv.fleetAdoptionDocJob = extraJobIds.fleetAdoptionDocJobId;
   }
   if (extraJobIds.ciPathsScopeJobId !== undefined) {
     jobIdEnv.ciPathsScopeJob = extraJobIds.ciPathsScopeJobId;
@@ -386,22 +436,45 @@ function main(): void {
   const sonarZeroIssuesJobRaw = process.env.SONAR_ZERO_ISSUES_JOB;
   const codeqlJob = process.env.CODEQL_JOB;
   const workflowSecurityJob = process.env.WORKFLOW_SECURITY_JOB;
+  const fleetAdoptionDocJob = process.env.FLEET_ADOPTION_DOC_JOB;
   const ciPathsScopeJob = process.env.CI_PATHS_SCOPE_JOB;
   const ciPassedJob = process.env.CI_PASSED_JOB;
-  const extraJobIds: Partial<CiPassedGateJobIds> = {};
+  const jobIdEnv: {
+    sonarZeroIssuesJob?: string;
+    codeqlJob?: string;
+    workflowSecurityJob?: string;
+    fleetAdoptionDocJob?: string;
+    ciPathsScopeJob?: string;
+    ciPassedJob?: string;
+  } = {};
+  if (sonarZeroIssuesJobRaw !== undefined) {
+    jobIdEnv.sonarZeroIssuesJob = sonarZeroIssuesJobRaw;
+  }
   if (codeqlJob !== undefined) {
-    extraJobIds.codeqlJobId = codeqlJob;
+    jobIdEnv.codeqlJob = codeqlJob;
   }
   if (workflowSecurityJob !== undefined) {
-    extraJobIds.workflowSecurityJobId = workflowSecurityJob;
+    jobIdEnv.workflowSecurityJob = workflowSecurityJob;
+  }
+  if (fleetAdoptionDocJob !== undefined) {
+    jobIdEnv.fleetAdoptionDocJob = fleetAdoptionDocJob;
   }
   if (ciPathsScopeJob !== undefined) {
-    extraJobIds.ciPathsScopeJobId = ciPathsScopeJob;
+    jobIdEnv.ciPathsScopeJob = ciPathsScopeJob;
   }
   if (ciPassedJob !== undefined) {
-    extraJobIds.ciPassedJobId = ciPassedJob;
+    jobIdEnv.ciPassedJob = ciPassedJob;
   }
-  process.exit(runCiPassedGate(needsJson, eventName, sonarZeroIssuesJobRaw, extraJobIds));
+
+  let jobIds: CiPassedGateJobIds;
+  try {
+    jobIds = parseCiPassedGateJobIds(jobIdEnv);
+  } catch (error: unknown) {
+    console.error(`::error::${formatCaughtError(error)}`);
+    process.exit(1);
+  }
+
+  process.exit(runCiPassedGate(needsJson, eventName, jobIds.sonarZeroIssuesJobId, jobIds));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
