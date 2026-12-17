@@ -7,26 +7,26 @@ import {
   runPackageManagerCli,
 } from "../actions/package-manager/package-manager.ts";
 
-test("parsePackageManager accepts npm and bun", () => {
+void test("parsePackageManager accepts npm and bun", () => {
   assert.equal(parsePackageManager("npm"), "npm");
   assert.equal(parsePackageManager("bun"), "bun");
   assert.equal(parsePackageManager(" npm "), "npm");
 });
 
-test("parsePackageManager rejects unknown values", () => {
+void test("parsePackageManager rejects unknown values", () => {
   assert.throws(() => parsePackageManager("pnpm"), /Invalid package-manager/);
   assert.throws(() => parsePackageManager(""), /Invalid package-manager/);
 });
 
-test("runPackageManagerCli validate prints manager", () => {
+void test("runPackageManagerCli validate prints manager", () => {
   const original = process.env.PACKAGE_MANAGER;
   process.env.PACKAGE_MANAGER = "npm";
   const written: string[] = [];
   const originalWrite = process.stdout.write.bind(process.stdout);
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    written.push(chunk.toString());
+  process.stdout.write = (chunk: string | Uint8Array, ..._rest: unknown[]) => {
+    written.push(typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk));
     return true;
-  }) as typeof process.stdout.write;
+  };
   try {
     runPackageManagerCli(["validate"]);
     assert.equal(written.join(""), "package-manager: npm\n");
@@ -36,7 +36,7 @@ test("runPackageManagerCli validate prints manager", () => {
   }
 });
 
-test("runPackageManagerCli rejects unknown command", () => {
+void test("runPackageManagerCli rejects unknown command", () => {
   const original = process.env.PACKAGE_MANAGER;
   process.env.PACKAGE_MANAGER = "npm";
   try {

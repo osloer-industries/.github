@@ -3,8 +3,9 @@
  * branch on github.event_name == 'workflow_call' (that is the caller's event).
  * Job-level expressions need fallbacks for empty inputs on direct triggers.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOWS_DIR = ".github/workflows";
 
@@ -14,6 +15,7 @@ const DIRECT_TRIGGERS = [
   "pull_request_target:",
   "workflow_dispatch:",
   "schedule:",
+  "merge_group:",
 ] as const;
 
 const JOB_SCALAR_KEYS = new Set([
@@ -31,13 +33,22 @@ const JOB_SCALAR_KEYS = new Set([
   "concurrency",
 ]);
 
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
+const JOB_HEADER_LINE = /^ {2}(\w[\w-]*):\s*$/;
+const SIBLING_JOB_LINE = /^ {2}\S/;
+
+function parseJobScalarLine(line: string): { key: string; value: string } | null {
+  if (!line.startsWith("    ")) {
+    return null;
   }
+  const colon = line.indexOf(":", 4);
+  if (colon < 0) {
+    return null;
+  }
+  const key = line.slice(4, colon).trim();
+  if (!/^\w[\w-]*$/.test(key)) {
+    return null;
+  }
+  return { key, value: line.slice(colon + 1).trimEnd() };
 }
 
 function hasWorkflowCallAndDirectTrigger(yaml: string): boolean {
@@ -50,65 +61,110 @@ function hasWorkflowCallAndDirectTrigger(yaml: string): boolean {
   return DIRECT_TRIGGERS.some((trigger) => yaml.includes(`\n  ${trigger}`) || yaml.includes(`\n${trigger}`));
 }
 
-function jobLevelScalarsWithoutSteps(yaml: string): { jobId: string; line: string; text: string }[] {
-  const lines = yaml.split("\n");
-  const findings: { jobId: string; line: string; text: string }[] = [];
-  let inJobs = false;
-  let currentJob = "";
-  let jobIndent = 0;
-  let inSteps = false;
+function inputsNeedFallback(key: string, value: string): boolean {
+  return (
+    JOB_SCALAR_KEYS.has(key) &&
+    value.includes("${{") &&
+    value.includes("inputs.") &&
+    !value.includes("||")
+  );
+}
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (line.startsWith("jobs:")) {
-      inJobs = true;
-      continue;
-    }
-    if (!inJobs) {
-      continue;
-    }
-    const jobMatch = line.match(/^ {2}([\w][\w-]*):\s*$/);
-    if (jobMatch) {
-      currentJob = jobMatch[1] ?? "";
-      jobIndent = 2;
-      inSteps = false;
-      continue;
-    }
-    if (currentJob === "" || line.length === 0) {
-      continue;
-    }
-    if (line.startsWith("    steps:")) {
-      inSteps = true;
-      continue;
-    }
-    if (inSteps) {
-      continue;
-    }
-    if (!line.startsWith(" ".repeat(jobIndent + 2))) {
-      if (line.match(/^ {2}\S/)) {
-        currentJob = "";
-        inSteps = false;
-      }
-      continue;
-    }
-    const scalar = line.match(/^ {4}([\w][\w-]*):\s*(.+)\s*$/);
-    if (!scalar) {
-      continue;
-    }
-    const key = scalar[1] ?? "";
-    const value = scalar[2] ?? "";
-    if (!JOB_SCALAR_KEYS.has(key)) {
-      continue;
-    }
-    if (value.includes("${{") && value.includes("inputs.") && !value.includes("||")) {
-      findings.push({
-        jobId: currentJob,
-        line: String(i + 1),
-        text: line.trim(),
-      });
-    }
+type JobScalarFinding = { jobId: string; line: string; text: string };
+
+type JobScalarScan = {
+  inJobs: boolean;
+  currentJob: string;
+  inSteps: boolean;
+};
+
+function createJobScalarScan(): JobScalarScan {
+  return { inJobs: false, currentJob: "", inSteps: false };
+}
+
+function pushInputFallbackFinding(
+  findings: JobScalarFinding[],
+  jobId: string,
+  lineNumber: number,
+  line: string,
+  scalar: { key: string; value: string },
+): void {
+  if (!inputsNeedFallback(scalar.key, scalar.value)) {
+    return;
   }
+  findings.push({
+    jobId,
+    line: String(lineNumber),
+    text: line.trim(),
+  });
+}
 
+function applyJobHeaderLine(line: string, scan: JobScalarScan): boolean {
+  const jobMatch = JOB_HEADER_LINE.exec(line);
+  if (!jobMatch) {
+    return false;
+  }
+  scan.currentJob = jobMatch[1] ?? "";
+  scan.inSteps = false;
+  return true;
+}
+
+function scanActiveJobLine(
+  line: string,
+  lineNumber: number,
+  scan: JobScalarScan,
+  findings: JobScalarFinding[],
+): void {
+  if (scan.currentJob === "" || line.length === 0) {
+    return;
+  }
+  if (line.startsWith("    steps:")) {
+    scan.inSteps = true;
+    return;
+  }
+  if (scan.inSteps) {
+    return;
+  }
+  if (!line.startsWith("    ")) {
+    if (SIBLING_JOB_LINE.exec(line)) {
+      scan.currentJob = "";
+      scan.inSteps = false;
+    }
+    return;
+  }
+  const scalar = parseJobScalarLine(line);
+  if (scalar === null) {
+    return;
+  }
+  pushInputFallbackFinding(findings, scan.currentJob, lineNumber, line, scalar);
+}
+
+function scanJobScalarLine(
+  line: string,
+  lineNumber: number,
+  scan: JobScalarScan,
+  findings: JobScalarFinding[],
+): void {
+  if (line.startsWith("jobs:")) {
+    scan.inJobs = true;
+    return;
+  }
+  if (!scan.inJobs) {
+    return;
+  }
+  if (applyJobHeaderLine(line, scan)) {
+    return;
+  }
+  scanActiveJobLine(line, lineNumber, scan, findings);
+}
+
+function jobLevelScalarsWithoutSteps(yaml: string): JobScalarFinding[] {
+  const findings: JobScalarFinding[] = [];
+  const scan = createJobScalarScan();
+  const lines = yaml.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    scanJobScalarLine(lines[i] ?? "", i + 1, scan, findings);
+  }
   return findings;
 }
 
@@ -120,13 +176,14 @@ function listWorkflowFiles(): string[] {
   } catch {
     console.error(`::error::Could not read ${WORKFLOWS_DIR}`);
     process.exit(1);
+    throw new Error(`Could not read ${WORKFLOWS_DIR}`);
   }
 }
 
 let failed = false;
 
 for (const workflowPath of listWorkflowFiles()) {
-  const yaml = load(workflowPath);
+  const yaml = readRequiredFile(workflowPath);
   if (!hasWorkflowCallAndDirectTrigger(yaml)) {
     continue;
   }

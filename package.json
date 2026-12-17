@@ -2,6 +2,10 @@
   "name": "osloer-industries-dot-github-meta",
   "private": true,
   "scripts": {
-    "check": "npm run check --prefix .github"
+    "check": "npm run check --prefix .github",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "lefthook": "2.2.2"
   }
 }

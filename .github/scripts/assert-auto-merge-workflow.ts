@@ -1,21 +1,13 @@
 /**
- * Contract checks for auto-merge reusable workflow and caller (pinned actions, no
- * pull_request_target, no PR checkout, auto-merge only via gh --auto).
+ * Contract checks for auto-merge reusable workflow wiring that workflow-security
+ * (actionlint + zizmor) does not enforce: sparse-checkout scripts, preflights,
+ * gh --auto/--disable-auto only via auto-merge.ts, and org merge gates.
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const REUSABLE = ".github/workflows/auto-merge.yml";
 
 const FULL_SHA_RE = /@[0-9a-f]{40}\s+#\s+v[\d.]+\s*$/;
-
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
 
 function linesWithUses(yaml: string): { line: number; text: string }[] {
   const out: { line: number; text: string }[] = [];
@@ -55,7 +47,10 @@ function usesLineHas40CharSha(text: string): boolean {
     return false;
   }
   for (const ch of sha) {
-    const code = ch.charCodeAt(0);
+    const code = ch.codePointAt(0);
+    if (code === undefined) {
+      return false;
+    }
     const isDigit = code >= 48 && code <= 57;
     const isLowerHex = code >= 97 && code <= 102;
     if (!isDigit && !isLowerHex) {
@@ -72,6 +67,10 @@ function scriptCallsGhPrMergeAuto(script: string): boolean {
     script.includes('"--auto"') &&
     script.includes("gh(")
   );
+}
+
+function scriptCallsGhPrMergeDisableAuto(script: string): boolean {
+  return script.includes('"--disable-auto"') && script.includes("gh(");
 }
 
 function reusableChecksOutCallerPrCode(yaml: string): boolean {
@@ -103,10 +102,6 @@ function reusableChecksOutCallerPrCode(yaml: string): boolean {
   return !checkoutPinsOrgReusables && refsPullRequest;
 }
 
-function hasReadOnlyJobPermissions(yaml: string): boolean {
-  return yaml.includes("contents: read") && yaml.includes("pull-requests: read");
-}
-
 let failed = false;
 
 function fail(path: string, message: string): void {
@@ -114,44 +109,66 @@ function fail(path: string, message: string): void {
   failed = true;
 }
 
-const reusable = load(REUSABLE);
+const reusable = readRequiredFile(REUSABLE);
 
-if (reusable.includes("pull_request_target:")) {
-  fail(REUSABLE, "must not use pull_request_target");
+if (!reusable.includes('cron: "*/10 * * * *"')) {
+  fail(REUSABLE, "must run on a 10-minute schedule (trusted trigger; no pull_request)");
 }
 
-if (!reusable.includes("types: [opened, synchronize, reopened, ready_for_review]")) {
+if (!reusable.includes("workflow_dispatch:")) {
+  fail(REUSABLE, "must allow workflow_dispatch for manual auto-merge sweeps");
+}
+
+if (reusable.includes("pull_request:") || reusable.includes("pull_request_review:")) {
   fail(
     REUSABLE,
-    "must use pull_request types opened, synchronize, reopened, ready_for_review",
+    "must not use pull_request or pull_request_review (RELEASE_APP_PRIVATE_KEY must not run on PR refs)",
   );
 }
 
-if (
-  !reusable.includes("github.event.pull_request.user.login == 'dependabot[bot]'")
-) {
+if (reusable.includes("repository_dispatch:")) {
   fail(
     REUSABLE,
-    "Dependabot steps must gate on github.event.pull_request.user.login (not github.actor alone)",
+    "must not use repository_dispatch for auto-merge (callers must not re-trigger from pull_request CI)",
   );
 }
 
-for (const { line, text } of linesWithUses(reusable)) {
-  if (text.includes("uses: ./")) {
-    continue;
-  }
-  if (!usesLineHas40CharSha(text)) {
-    fail(REUSABLE, `line ${line} uses: must pin a full commit SHA: ${text}`);
-  }
-  if (!usesLineHasFullShaPin(text) && text.includes("@")) {
-    fail(REUSABLE, `line ${line} uses: must include # vX.Y.Z comment: ${text}`);
-  }
+if (reusable.includes("workflow_run:") || reusable.includes("pull_request_target:")) {
+  fail(REUSABLE, "must not use workflow_run or pull_request_target (zizmor dangerous-triggers)");
 }
 
-const requiredPinnedActions = [
-  "dependabot/fetch-metadata",
-  "actions/create-github-app-token",
-];
+if (!reusable.includes("environment:") || !reusable.includes("osloer-reviewer")) {
+  fail(
+    REUSABLE,
+    "auto-merge job must use environment osloer-reviewer so RELEASE_APP_PRIVATE_KEY is main-only",
+  );
+}
+
+if (!reusable.includes("inputs.reviewer-environment")) {
+  fail(REUSABLE, "must expose reviewer-environment workflow_call input");
+}
+
+if (!reusable.includes("gh-api-paginate.ts")) {
+  fail(REUSABLE, "must sparse-checkout gh-api-paginate.ts");
+}
+
+if (!reusable.includes("auto-merge-schedule-runner.ts")) {
+  fail(REUSABLE, "must sparse-checkout auto-merge-schedule-runner.ts");
+}
+
+if (!reusable.includes("auto-merge-repository-preflight.ts")) {
+  fail(REUSABLE, "must sparse-checkout auto-merge-repository-preflight.ts");
+}
+
+if (!reusable.includes("dependabot-auto-merge-preflight.ts")) {
+  fail(REUSABLE, "must sparse-checkout dependabot-auto-merge-preflight.ts");
+}
+
+if (!reusable.includes("inputs.allow-human-prs")) {
+  fail(REUSABLE, "must expose allow-human-prs workflow_call input");
+}
+
+const requiredPinnedActions = ["actions/create-github-app-token"] as const;
 
 for (const action of requiredPinnedActions) {
   if (!hasPinnedUsesAction(reusable, action)) {
@@ -159,13 +176,17 @@ for (const action of requiredPinnedActions) {
   }
 }
 
-if (!reusable.includes("gh pr merge") && !reusable.includes("auto-merge.ts")) {
-  fail(REUSABLE, "must enable merge through auto-merge.ts (gh pr merge --auto)");
+if (!reusable.includes("auto-merge.ts")) {
+  fail(REUSABLE, "must sync merge state through auto-merge.ts");
 }
 
-const script = load(".github/scripts/auto-merge.ts");
+const script = readRequiredFile(".github/scripts/auto-merge.ts");
 if (!scriptCallsGhPrMergeAuto(script)) {
   fail(".github/scripts/auto-merge.ts", 'must call gh(["pr", "merge", ..., "--auto", ...]) only');
+}
+
+if (!scriptCallsGhPrMergeDisableAuto(script)) {
+  fail(".github/scripts/auto-merge.ts", 'must call gh pr merge --disable-auto when eligibility fails');
 }
 
 if (!script.includes("GH_REPO")) {
@@ -173,6 +194,14 @@ if (!script.includes("GH_REPO")) {
     ".github/scripts/auto-merge.ts",
     "ghEnv must set GH_REPO so pr review/merge work without a workspace git repo",
   );
+}
+
+if (!reusable.includes("Sync auto-merge for open pull requests")) {
+  fail(REUSABLE, "must run scheduled open-pull-request auto-merge sync step");
+}
+
+if (!reusable.includes("GITHUB_CHECKS_READ_TOKEN: ${{ secrets.GITHUB_TOKEN }}")) {
+  fail(REUSABLE, "sync must pass GITHUB_TOKEN for checks:read API calls");
 }
 
 if (reusable.includes("persist-credentials: true")) {
@@ -183,10 +212,6 @@ if (reusableChecksOutCallerPrCode(reusable)) {
   fail(REUSABLE, "must not checkout pull request code from the caller repository");
 }
 
-if (!hasReadOnlyJobPermissions(reusable)) {
-  fail(REUSABLE, "job permissions must be contents: read and pull-requests: read only");
-}
-
 if (!reusable.includes("permission-pull-requests: write")) {
   fail(REUSABLE, "create-github-app-token must request permission-pull-requests: write");
 }
@@ -195,15 +220,29 @@ if (!reusable.includes("permission-issues: write")) {
   fail(REUSABLE, "create-github-app-token must request permission-issues: write (release:major-hold label)");
 }
 
-if (!reusable.includes("PR_BODY: ${{ github.event.pull_request.body }}")) {
-  fail(REUSABLE, "must pass PR body for Release Please breaking-change detection");
+if (!script.includes("evaluateDependabotUpdateEligibility")) {
+  fail(".github/scripts/auto-merge.ts", "must use evaluateDependabotUpdateEligibility for Dependabot PRs");
+}
+if (!script.includes("dependabotUpdatedDependenciesJson")) {
+  fail(
+    ".github/scripts/auto-merge.ts",
+    "must accept dependabotUpdatedDependenciesJson for grouped Dependabot eligibility",
+  );
+}
+
+const scheduleRunner = readRequiredFile(".github/scripts/auto-merge-schedule-runner.ts");
+if (!scheduleRunner.includes("dependabotUpdatedDependenciesJson")) {
+  fail(
+    ".github/scripts/auto-merge-schedule-runner.ts",
+    "must populate dependabotUpdatedDependenciesJson from commit metadata for grouped PRs",
+  );
 }
 
 if (!reusable.includes("release-please-version-gate.ts")) {
   fail(REUSABLE, "must sparse-checkout release-please-version-gate.ts");
 }
 
-const gateScript = load(".github/scripts/release-please-version-gate.ts");
+const gateScript = readRequiredFile(".github/scripts/release-please-version-gate.ts");
 if (!gateScript.includes("RELEASE_MAJOR_HOLD_LABEL")) {
   fail(".github/scripts/release-please-version-gate.ts", "must define release:major-hold label");
 }

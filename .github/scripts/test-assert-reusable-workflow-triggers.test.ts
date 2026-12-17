@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT = fileURLToPath(
@@ -41,6 +42,18 @@ jobs:
       - run: echo ok
 `;
 
+const GOOD_MERGE_GROUP = `
+on:
+  workflow_call: {}
+  merge_group:
+    types: [checks_requested]
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+`;
+
 const BAD_EVENT = `
 on:
   workflow_call: {}
@@ -71,7 +84,43 @@ jobs:
       - run: echo bad
 `;
 
-assert.equal(runInRepo({ "good.yml": GOOD }).status, 0);
-assert.notEqual(runInRepo({ "bad-event.yml": BAD_EVENT }).status, 0);
-assert.notEqual(runInRepo({ "bad-inputs.yml": BAD_INPUTS }).status, 0);
-console.log("assert-reusable-workflow-triggers contract self-test OK");
+const BAD_INPUTS_SECOND_JOB = `
+on:
+  workflow_call:
+    inputs:
+      job-minutes:
+        type: number
+        default: 5
+  push:
+    branches: [main]
+jobs:
+  first:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+  second:
+    if: \${{ inputs.job-minutes }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo bad
+`;
+
+void test("assert-reusable-workflow-triggers passes with input fallbacks on direct push", () => {
+  assert.equal(runInRepo({ "good.yml": GOOD }).status, 0);
+});
+
+void test("assert-reusable-workflow-triggers accepts merge_group direct trigger", () => {
+  assert.equal(runInRepo({ "merge-group.yml": GOOD_MERGE_GROUP }).status, 0);
+});
+
+void test("assert-reusable-workflow-triggers rejects workflow_call event_name checks", () => {
+  assert.notEqual(runInRepo({ "bad-event.yml": BAD_EVENT }).status, 0);
+});
+
+void test("assert-reusable-workflow-triggers rejects job-level inputs without fallbacks", () => {
+  assert.notEqual(runInRepo({ "bad-inputs.yml": BAD_INPUTS }).status, 0);
+});
+
+void test("assert-reusable-workflow-triggers scans each job after sibling job headers", () => {
+  assert.notEqual(runInRepo({ "bad-second.yml": BAD_INPUTS_SECOND_JOB }).status, 0);
+});

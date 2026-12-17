@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       - name: Validate zizmor min severity and confidence
@@ -82,21 +82,38 @@ jobs:
             return `omit or empty (strictest), ${shown.join(", ")}`;
           }
           
+          type MinSeverity = (typeof MIN_SEVERITY_ALLOWED)[number];
+          type MinConfidence = (typeof MIN_CONFIDENCE_ALLOWED)[number];
+          
+          function isMinSeverityAllowed(value: string): value is MinSeverity {
+            for (const entry of MIN_SEVERITY_ALLOWED) {
+              if (entry === value) {
+                return true;
+              }
+            }
+            return false;
+          }
+          
+          function isMinConfidenceAllowed(value: string): value is MinConfidence {
+            for (const entry of MIN_CONFIDENCE_ALLOWED) {
+              if (entry === value) {
+                return true;
+              }
+            }
+            return false;
+          }
+          
           export function validateZizmorThresholds(
             minSeverity: string,
             minConfidence: string,
           ): void {
-            if (!MIN_SEVERITY_ALLOWED.includes(minSeverity as (typeof MIN_SEVERITY_ALLOWED)[number])) {
+            if (!isMinSeverityAllowed(minSeverity)) {
               console.error(
                 `::error::Invalid min-severity ${JSON.stringify(minSeverity)}. Allowed: ${usageList(MIN_SEVERITY_ALLOWED)}`,
               );
               process.exit(1);
             }
-            if (
-              !MIN_CONFIDENCE_ALLOWED.includes(
-                minConfidence as (typeof MIN_CONFIDENCE_ALLOWED)[number],
-              )
-            ) {
+            if (!isMinConfidenceAllowed(minConfidence)) {
               console.error(
                 `::error::Invalid min-confidence ${JSON.stringify(minConfidence)}. Allowed: ${usageList(MIN_CONFIDENCE_ALLOWED)}`,
               );

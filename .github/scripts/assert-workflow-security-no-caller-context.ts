@@ -3,20 +3,11 @@
  * (github.workflow_ref / github.workflow_sha / cross-repo sparse checkout). Cross-repo
  * workflow_call runs with github.* pointing at the caller; only inlined scripts are safe.
  */
-import { readFileSync } from "node:fs";
+import { readRequiredFile } from "./read-required-file.ts";
 
 const WORKFLOW = ".github/workflows/workflow-security.yml";
 
-function load(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    console.error(`::error::Could not read ${path}`);
-    process.exit(1);
-  }
-}
-
-const yaml = load(WORKFLOW);
+const yaml = readRequiredFile(WORKFLOW);
 const violations: string[] = [];
 
 const forbiddenGithubExprs = [

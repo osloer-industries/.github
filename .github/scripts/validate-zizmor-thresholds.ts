@@ -28,21 +28,38 @@ function usageList(values: readonly string[]): string {
   return `omit or empty (strictest), ${shown.join(", ")}`;
 }
 
+type MinSeverity = (typeof MIN_SEVERITY_ALLOWED)[number];
+type MinConfidence = (typeof MIN_CONFIDENCE_ALLOWED)[number];
+
+function isMinSeverityAllowed(value: string): value is MinSeverity {
+  for (const entry of MIN_SEVERITY_ALLOWED) {
+    if (entry === value) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isMinConfidenceAllowed(value: string): value is MinConfidence {
+  for (const entry of MIN_CONFIDENCE_ALLOWED) {
+    if (entry === value) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function validateZizmorThresholds(
   minSeverity: string,
   minConfidence: string,
 ): void {
-  if (!MIN_SEVERITY_ALLOWED.includes(minSeverity as (typeof MIN_SEVERITY_ALLOWED)[number])) {
+  if (!isMinSeverityAllowed(minSeverity)) {
     console.error(
       `::error::Invalid min-severity ${JSON.stringify(minSeverity)}. Allowed: ${usageList(MIN_SEVERITY_ALLOWED)}`,
     );
     process.exit(1);
   }
-  if (
-    !MIN_CONFIDENCE_ALLOWED.includes(
-      minConfidence as (typeof MIN_CONFIDENCE_ALLOWED)[number],
-    )
-  ) {
+  if (!isMinConfidenceAllowed(minConfidence)) {
     console.error(
       `::error::Invalid min-confidence ${JSON.stringify(minConfidence)}. Allowed: ${usageList(MIN_CONFIDENCE_ALLOWED)}`,
     );

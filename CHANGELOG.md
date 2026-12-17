@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.1.17](https://github.com/osloer-industries/.github/compare/v0.1.16...v0.1.17) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ci-passed:** fleet-adoption skip tolerance and release auto-merge approval ([#91](https://github.com/osloer-industries/.github/issues/91)) ([2ddb22f](https://github.com/osloer-industries/.github/commit/2ddb22fa5f3267052060bee206bbd574f9d7ef10))
+
+## [0.1.16](https://github.com/osloer-industries/.github/compare/v0.1.15...v0.1.16) (2026-12-14)
+
+
+### Bug Fixes
+
+* auto-merge grouped Dependabot PRs via updated-dependencies-json ([#78](https://github.com/osloer-industries/.github/issues/78)) ([4ddfcfd](https://github.com/osloer-industries/.github/commit/4ddfcfdd761dd1c964ec5ade4fd7ffab2368dd5d))
+* **auto-merge:** gate osloer-reviewer key behind main-only environment ([#83](https://github.com/osloer-industries/.github/issues/83)) ([1f14dec](https://github.com/osloer-industries/.github/commit/1f14decc8f5c206198031e385001c3cca63618a5))
+
+## [0.1.15](https://github.com/osloer-industries/.github/compare/v0.1.14...v0.1.15) (2026-12-11)
+
+
+### Features
+
+* add reusable agent file guard (ADR 0010) ([#84](https://github.com/osloer-industries/.github/issues/84)) ([ae3f7c2](https://github.com/osloer-industries/.github/commit/ae3f7c2471a09ad4ae20274d293798af06cb000c))
+
+## [0.1.14](https://github.com/osloer-industries/.github/compare/v0.1.13...v0.1.14) (2026-12-05)
+
+
+### Features
+
+* **auto-merge:** trusted-human PRs (tn819) after osloer-reviewer + ci-passed ([#76](https://github.com/osloer-industries/.github/issues/76)) ([f69836a](https://github.com/osloer-industries/.github/commit/f69836af8341ade21fb543ba9c9e1ff35924b92d))
+
+
+### Bug Fixes
+
+* **auto-merge:** preflight reject tampered Dependabot commit signatures ([#75](https://github.com/osloer-industries/.github/issues/75)) ([ecf0d61](https://github.com/osloer-industries/.github/commit/ecf0d61f7c71288f96a86aa90e572299b516cc13))
+
+## [0.1.13](https://github.com/osloer-industries/.github/compare/v0.1.12...v0.1.13) (2026-12-02)
+
+
+### Features
+
+* add merge queue (merge_group) support for ci-passed ([#65](https://github.com/osloer-industries/.github/issues/65)) ([0a62aae](https://github.com/osloer-industries/.github/commit/0a62aaef97a4cc9023f88d44adb5b3aa031f8727))
+* **auto-merge:** fleet safety preflight, disable-auto, and release gates ([#58](https://github.com/osloer-industries/.github/issues/58)) ([4060658](https://github.com/osloer-industries/.github/commit/40606588d6e7bfc7900fdc884da42151d760d545))
+
 ## [0.1.12](https://github.com/osloer-industries/.github/compare/v0.1.11...v0.1.12) (2026-12-01)
 
 
