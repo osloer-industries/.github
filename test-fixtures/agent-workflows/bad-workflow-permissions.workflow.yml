@@ -1,0 +1,24 @@
+name: Bad workflow permissions
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: bad-${{ github.ref }}
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anthropics/claude-code-action@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa # v1.0.300
+        with:
+          github_token: ${{ github.token }}
+          claude_args: |
+            --allowedTools Read
+            --max-turns 2
+            --max-budget-usd 0.10

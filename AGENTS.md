@@ -64,6 +64,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Consumer repositories under **osloer-industries** should embed the block from `.github/agents-org-workflow-block.md`
   at their reusables pin (marker version must match the pin’s block file).
 - TypeScript under `.github/scripts/**` is type-checked and linted via `.github/package.json` (`npm run check` in CI).
+- Agent/LLM workflow security contract: `.github/scripts/assert-agent-workflows.ts` (see `docs/agent-workflow-security.md`).
+  CI runs the assertion in `workflow-security reusable contract` and unit tests in `auto-merge-unit`.
 - Module graph: `.github/.dependency-cruiser.ts` and `.github/scripts/lint-deps.ts` (auto-discovered TypeScript
   config; exercised via `.github/package.json` `npm run check`).
 - Unit tests use **`node --test`** on Node 24; use **`--experimental-strip-types`** only where already used in this
