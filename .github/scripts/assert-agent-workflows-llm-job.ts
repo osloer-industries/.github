@@ -195,17 +195,20 @@ function checkLlmJobTimeout(findings: AgentWorkflowFinding[], file: string, span
   }
 }
 
-function checkLlmJobSecretPlacement(
+function lineInLlmStepRanges(
+  relativeLine: number,
+  llmStepRanges: readonly { start: number; end: number }[],
+): boolean {
+  return llmStepRanges.some((range) => relativeLine >= range.start && relativeLine < range.end);
+}
+
+function checkSecretAllowlist(
   findings: AgentWorkflowFinding[],
   file: string,
   span: JobSpan,
   slice: readonly string[],
   llmStepRanges: readonly { start: number; end: number }[],
 ): void {
-  function lineInLlmStep(relativeLine: number): boolean {
-    return llmStepRanges.some((range) => relativeLine >= range.start && relativeLine < range.end);
-  }
-
   const jobText = slice.join("\n");
   for (const secretName of extractSecrets(jobText)) {
     if (!ALLOWED_LLM_SECRETS.has(secretName)) {
@@ -216,34 +219,70 @@ function checkLlmJobSecretPlacement(
       });
       continue;
     }
-    for (let i = 0; i < slice.length; i++) {
-      const line = slice[i] ?? "";
-      if (!line.includes(`secrets.${secretName}`)) {
-        continue;
-      }
-      if (!lineInLlmStep(i)) {
-        findings.push({
-          file,
-          line: span.startLine + i,
-          message: `secrets.${secretName} must appear only in the LLM step with/env`,
-        });
-      }
-    }
+    checkAllowlistedSecretLines({ findings, file, span, slice, llmStepRanges, secretName });
   }
+}
 
-  for (let i = 0; i < slice.length; i++) {
-    const line = slice[i] ?? "";
+type AllowlistedSecretLineContext = {
+  findings: AgentWorkflowFinding[];
+  file: string;
+  span: JobSpan;
+  slice: readonly string[];
+  llmStepRanges: readonly { start: number; end: number }[];
+  secretName: string;
+};
+
+function checkAllowlistedSecretLines(ctx: AllowlistedSecretLineContext): void {
+  const { findings, file, span, slice, llmStepRanges, secretName } = ctx;
+  const needle = `secrets.${secretName}`;
+  for (let lineIndex = 0; lineIndex < slice.length; lineIndex++) {
+    const line = slice[lineIndex] ?? "";
+    if (!line.includes(needle)) {
+      continue;
+    }
+    if (lineInLlmStepRanges(lineIndex, llmStepRanges)) {
+      continue;
+    }
+    findings.push({
+      file,
+      line: span.startLine + lineIndex,
+      message: `secrets.${secretName} must appear only in the LLM step with/env`,
+    });
+  }
+}
+
+function checkGithubTokenOnNonLlmSteps(
+  findings: AgentWorkflowFinding[],
+  file: string,
+  span: JobSpan,
+  slice: readonly string[],
+  llmStepRanges: readonly { start: number; end: number }[],
+): void {
+  for (let lineIndex = 0; lineIndex < slice.length; lineIndex++) {
+    const line = slice[lineIndex] ?? "";
     if (!line.includes("secrets.GITHUB_TOKEN") && !line.includes("secrets.github_token")) {
       continue;
     }
-    if (!lineInLlmStep(i)) {
-      findings.push({
-        file,
-        line: span.startLine + i,
-        message: "secrets.GITHUB_TOKEN must not be passed to non-LLM steps",
-      });
+    if (lineInLlmStepRanges(lineIndex, llmStepRanges)) {
+      continue;
     }
+    findings.push({
+      file,
+      line: span.startLine + lineIndex,
+      message: "secrets.GITHUB_TOKEN must not be passed to non-LLM steps",
+    });
   }
+}
+
+function checkLlmJobSecretPlacement(
+  findings: AgentWorkflowFinding[],
+  file: string,
+  span: JobSpan,
+  slice: readonly string[],
+  llmStepRanges: readonly { start: number; end: number }[],
+): void {
+  checkSecretAllowlist(findings, file, span, slice, llmStepRanges);
+  checkGithubTokenOnNonLlmSteps(findings, file, span, slice, llmStepRanges);
 }
 
 type LlmStepScanContext = {

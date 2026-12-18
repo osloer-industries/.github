@@ -117,9 +117,8 @@ export function checkClaudeStep(
     );
   }
 
-  const token =
-    step.withEntries.get("github_token") ?? step.withEntries.get("github-token") ?? null;
-  if (token === null || !token.includes("github.token")) {
+  const token = step.withEntries.get("github_token") ?? step.withEntries.get("github-token");
+  if (!token?.includes("github.token")) {
     pushFinding(
       findings,
       file,

@@ -2,7 +2,7 @@
  * Line- and indent-based helpers for GitHub Actions workflow YAML (no YAML parser dependency).
  */
 
-const JOB_HEADER_LINE = /^ {2}([\w][\w-]*):\s*$/;
+const JOB_HEADER_LINE = /^ {2}(\w[\w-]*):\s*$/;
 
 export type JobSpan = {
   readonly id: string;
@@ -10,44 +10,40 @@ export type JobSpan = {
   readonly endLine: number;
 };
 
+function jobBlockEndIndex(lines: readonly string[], jobStartIndex: number): number {
+  for (let j = jobStartIndex + 1; j < lines.length; j++) {
+    const next = lines[j] ?? "";
+    if (next.length === 0 || next.startsWith("    ")) {
+      continue;
+    }
+    if (JOB_HEADER_LINE.test(next) || !next.startsWith("  ")) {
+      return j;
+    }
+  }
+  return lines.length;
+}
+
 /** Top-level `jobs:` entries (1-based line numbers). */
 export function listJobSpans(lines: readonly string[]): JobSpan[] {
   const spans: JobSpan[] = [];
-  let inJobs = false;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (line === "jobs:") {
-      inJobs = true;
-      continue;
-    }
-    if (!inJobs) {
-      continue;
-    }
+  const jobsIndex = lines.indexOf("jobs:");
+  if (jobsIndex < 0) {
+    return spans;
+  }
+  let index = jobsIndex + 1;
+  while (index < lines.length) {
+    const line = lines[index] ?? "";
     if (line.length > 0 && !line.startsWith("  ")) {
       break;
     }
     const match = JOB_HEADER_LINE.exec(line);
     if (match === null) {
+      index += 1;
       continue;
     }
-    const id = match[1] ?? "";
-    const startLine = i + 1;
-    let endLine = lines.length;
-    for (let j = i + 1; j < lines.length; j++) {
-      const next = lines[j] ?? "";
-      if (next.length > 0 && !next.startsWith("    ")) {
-        if (JOB_HEADER_LINE.test(next)) {
-          endLine = j;
-          break;
-        }
-        if (!next.startsWith("  ")) {
-          endLine = j;
-          break;
-        }
-      }
-    }
-    spans.push({ id, startLine, endLine });
-    i = endLine - 1;
+    const endIndex = jobBlockEndIndex(lines, index);
+    spans.push({ id: match[1] ?? "", startLine: index + 1, endLine: endIndex });
+    index = endIndex;
   }
   return spans;
 }
@@ -89,18 +85,20 @@ export function listStepSpans(jobSlice: readonly string[]): StepSpan[] {
     return spans;
   }
   let stepIndex = 0;
-  for (let i = stepsStart + 1; i < jobSlice.length; i++) {
-    const line = jobSlice[i] ?? "";
+  let index = stepsStart + 1;
+  while (index < jobSlice.length) {
+    const line = jobSlice[index] ?? "";
     if (!line.startsWith("      - ")) {
       if (line.length > 0 && !line.startsWith("        ") && !line.startsWith("      ")) {
         break;
       }
+      index += 1;
       continue;
     }
-    const end = stepExclusiveEnd(jobSlice, i);
-    spans.push({ index: stepIndex, startLine: i, endLine: end });
+    const end = stepExclusiveEnd(jobSlice, index);
+    spans.push({ index: stepIndex, startLine: index, endLine: end });
     stepIndex += 1;
-    i = end - 1;
+    index = end;
   }
   return spans;
 }
@@ -231,39 +229,48 @@ function setMappingValue(
   return block.nextIndex;
 }
 
+function parseMappingChildEntries(
+  stepSlice: readonly string[],
+  target: Map<string, string>,
+  startIndex: number,
+): number {
+  let index = startIndex;
+  while (index < stepSlice.length) {
+    const child = stepSlice[index] ?? "";
+    if (!child.startsWith("          ")) {
+      break;
+    }
+    const childKey = lineKey(child, 10);
+    if (childKey === null) {
+      index += 1;
+      continue;
+    }
+    const afterColon = child.indexOf(":", 10);
+    const rest = afterColon >= 0 ? child.slice(afterColon + 1).trim() : "";
+    index = setMappingValue(stepSlice, target, index, childKey, rest);
+  }
+  return index;
+}
+
 function parseStepMappingBlock(
   stepSlice: readonly string[],
   header: string,
   target: Map<string, string>,
 ): void {
-  let i = 0;
-  while (i < stepSlice.length) {
-    const line = stepSlice[i] ?? "";
+  let index = 0;
+  while (index < stepSlice.length) {
+    const line = stepSlice[index] ?? "";
     if (!line.startsWith(header)) {
-      i += 1;
+      index += 1;
       continue;
     }
     const inline = line.slice(header.length).trim();
     if (inline.startsWith("{")) {
       parseFlowMapping(inline, target);
-      i += 1;
+      index += 1;
       continue;
     }
-    i += 1;
-    while (i < stepSlice.length) {
-      const child = stepSlice[i] ?? "";
-      if (!child.startsWith("          ")) {
-        break;
-      }
-      const childKey = lineKey(child, 10);
-      if (childKey === null) {
-        i += 1;
-        continue;
-      }
-      const afterColon = child.indexOf(":", 10);
-      const rest = afterColon >= 0 ? child.slice(afterColon + 1).trim() : "";
-      i = setMappingValue(stepSlice, target, i, childKey, rest);
-    }
+    index = parseMappingChildEntries(stepSlice, target, index + 1);
   }
 }
 
@@ -401,7 +408,7 @@ export function findPermissions(
 }
 
 export function workflowPreamble(lines: readonly string[]): readonly string[] {
-  const jobsIndex = lines.findIndex((line) => line === "jobs:");
+  const jobsIndex = lines.indexOf("jobs:");
   if (jobsIndex < 0) {
     return lines;
   }
