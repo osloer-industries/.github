@@ -8,6 +8,7 @@ import {
   fetchOpenIssuesWhenSettled,
   findCeTaskIdForPullRequest,
   hasInProgressCeForPullRequest,
+  latestFailedCeForPullRequest,
   issuesSearchPath,
   normalizeCeStatus,
   parseConfigFromEnv,
@@ -136,6 +137,52 @@ void test("hasInProgressCeForPullRequest detects pending tasks", () => {
     hasInProgressCeForPullRequest([{ pullRequest: "17", status: "SUCCESS" }], 17),
     false,
   );
+});
+
+void test("latestFailedCeForPullRequest ignores historical failed tasks when newest succeeded", () => {
+  const tasks = [
+    { pullRequest: "17", status: "SUCCESS", id: "ce-new" },
+    { pullRequest: "17", status: "FAILED", id: "ce-old", errorMessage: "stale" },
+  ];
+  assert.equal(latestFailedCeForPullRequest(tasks, 17), undefined);
+});
+
+void test("latestFailedCeForPullRequest ignores historical failed tasks when newest is in progress", () => {
+  const pending = [
+    { pullRequest: "17", status: "PENDING" },
+    { pullRequest: "17", status: "FAILED" },
+  ];
+  assert.equal(latestFailedCeForPullRequest(pending, 17), undefined);
+  const running = [
+    { pullRequest: "17", status: "IN_PROGRESS" },
+    { pullRequest: "17", status: "CANCELED" },
+  ];
+  assert.equal(latestFailedCeForPullRequest(running, 17), undefined);
+});
+
+void test("latestFailedCeForPullRequest returns newest failed or canceled task for the PR", () => {
+  const failed = latestFailedCeForPullRequest(
+    [{ pullRequest: "17", status: "FAILED", errorMessage: "boom" }],
+    17,
+  );
+  assert.equal(failed?.status, "FAILED");
+  assert.equal(failed?.errorMessage, "boom");
+  const canceled = latestFailedCeForPullRequest(
+    [{ pullRequest: "17", status: "CANCELED" }],
+    17,
+  );
+  assert.equal(canceled?.status, "CANCELED");
+});
+
+void test("latestFailedCeForPullRequest skips other pull requests before the newest match", () => {
+  const failed = latestFailedCeForPullRequest(
+    [
+      { pullRequest: "99", status: "FAILED" },
+      { pullRequest: "17", status: "FAILED", id: "ce-17" },
+    ],
+    17,
+  );
+  assert.equal(failed?.id, "ce-17");
 });
 
 void test("waitForPullRequestAnalysis waits when compute engine is still running", async () => {
