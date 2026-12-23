@@ -63,7 +63,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `mutation-changed.yml` | Mutation (override with `job-name`) | `pull_request`, `push` to default branch, `merge_group` (`checks_requested`) on the caller CI workflow |
 | `node-setup-smoke.yml` | Setup smoke (matrix) | `pull_request`, `push` to default branch |
 | `workflow-security.yml` | Workflow security (actionlint + zizmor) | `pull_request`, `push` to default branch |
-| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `schedule` (every 10 minutes), `workflow_dispatch`, `workflow_call` |
+| `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `schedule` (06:15, 12:15, 18:15 UTC), `workflow_dispatch`, `workflow_call` |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
 | `agent-files-guard.yml` | Agent file guard (`agent-files` job) | `pull_request`, `push` to default branch |
@@ -532,7 +532,7 @@ Approves and enables **auto-merge** (`gh pr merge --auto` only — merges comple
 
 **Repository safety preflight (required):** before any approval or `gh pr merge --auto`, the workflow verifies that the repository default branch **requires the `ci-passed` status check** (ruleset or branch protection, read with `GITHUB_TOKEN`). If `ci-passed` is not required, the job logs a clear notice and **exits successfully without enabling auto-merge**, because GitHub could merge immediately once auto-merge is turned on.
 
-**Trusted triggers only (ADR 0013):** the job runs on a **10-minute `schedule`** and **`workflow_dispatch`**, never on `pull_request`, `pull_request_review`, `repository_dispatch`, `workflow_run`, or `pull_request_target`. Each run lists **open** pull requests via the API and applies the same eligibility rules. When a pull request stops being eligible, the workflow calls `gh pr merge --disable-auto`. Expect up to ~10–15 minutes of latency after `ci-passed` turns green or reviews land.
+**Trusted triggers only (ADR 0013):** the job runs on a **`schedule`** (`15 6,12,18 * * *` — 06:15, 12:15, and 18:15 UTC) and **`workflow_dispatch`**, never on `pull_request`, `pull_request_review`, `repository_dispatch`, `workflow_run`, or `pull_request_target`. Each run lists **open** pull requests via the API and applies the same eligibility rules. When a pull request stops being eligible, the workflow calls `gh pr merge --disable-auto`. Expect latency until the next scheduled run after `ci-passed` turns green or reviews land.
 
 **`RELEASE_APP_PRIVATE_KEY`:** the auto-merge job declares **`environment: osloer-reviewer`** (override with workflow_call input `reviewer-environment`). Store the PEM only in that environment (deployment branches **main** only). Do **not** keep a repository, organization, or Dependabot copy of the key — same-repo `pull_request` runs must see length **0** for `secrets.RELEASE_APP_PRIVATE_KEY`.
 
@@ -556,7 +556,7 @@ name: Auto-merge
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "15 6,12,18 * * *"
   workflow_dispatch:
 
 permissions:
