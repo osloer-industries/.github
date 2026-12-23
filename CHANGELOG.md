@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.18](https://github.com/osloer-industries/.github/compare/v0.1.17...v0.1.18) (2026-12-23)
+
+
+### Bug Fixes
+
+* **sonar:** only fail when latest PR compute-engine task failed ([#97](https://github.com/osloer-industries/.github/issues/97)) ([6cdf936](https://github.com/osloer-industries/.github/commit/6cdf93667318a8dff25a85b5cd3bb4312d70eebd))
+
 ## [0.1.17](https://github.com/osloer-industries/.github/compare/v0.1.16...v0.1.17) (2026-12-17)
 
 
