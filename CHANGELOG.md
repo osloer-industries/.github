@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.19](https://github.com/osloer-industries/.github/compare/v0.1.18...v0.1.19) (2026-12-24)
+
+
+### Bug Fixes
+
+* **auto-merge:** allow GitHub-signed web-flow committer for Dependabot commits ([#100](https://github.com/osloer-industries/.github/issues/100)) ([400a851](https://github.com/osloer-industries/.github/commit/400a851de326cd62d45188eea40bdde201e41ec3))
+
 ## [0.1.18](https://github.com/osloer-industries/.github/compare/v0.1.17...v0.1.18) (2026-12-23)
 
 
