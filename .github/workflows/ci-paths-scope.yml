@@ -21,6 +21,9 @@ on:
       product-code-changed:
         description: Whether non-markdown, non-.github paths changed (string `true` or `false`)
         value: ${{ jobs.ci-paths-scope.outputs.product-code-changed }}
+      markdown-only:
+        description: Whether every changed path is a Markdown file (string `true` or `false`)
+        value: ${{ jobs.ci-paths-scope.outputs.markdown-only }}
       run-codeql:
         description: Whether CodeQL should run for this event (string `true` or `false`)
         value: ${{ jobs.ci-paths-scope.outputs.run-codeql }}
@@ -37,6 +40,7 @@ jobs:
       run-full-ci: ${{ steps.filter.outputs.full-ci }}
       workflows-changed: ${{ steps.filter.outputs.workflows }}
       product-code-changed: ${{ steps.product-code.outputs.product-code-changed }}
+      markdown-only: ${{ steps.product-code.outputs.markdown-only }}
       run-codeql: ${{ steps.run-codeql.outputs.run-codeql }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +83,19 @@ jobs:
             echo "product-code-changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          mapfile -t changed < <(git diff --name-only "$base...HEAD")
+          # --no-renames keeps the old path, so renaming code to *.md is not Markdown-only.
+          mapfile -t changed < <(git diff --no-renames --name-only "$base...HEAD")
+          markdown_only="false"
+          if [ "${#changed[@]}" -gt 0 ]; then
+            markdown_only="true"
+            for path in "${changed[@]}"; do
+              if [[ ! "$path" =~ \.md$ ]]; then
+                markdown_only="false"
+                break
+              fi
+            done
+          fi
+          echo "markdown-only=$markdown_only" >> "$GITHUB_OUTPUT"
           product="false"
           for path in "${changed[@]}"; do
             if [[ "$path" =~ ^\.github/ ]] \
