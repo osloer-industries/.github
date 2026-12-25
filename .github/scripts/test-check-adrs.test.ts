@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,42 +20,11 @@ import {
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const checkAdrsScript = join(scriptDir, "check-adrs.ts");
+const validAdrFixturePath = join(scriptDir, "../test-fixtures/adr/valid-0042.md");
 
-const VALID_ADR = `---
-adr: "0042"
-title: Example decision
-status: accepted
-created: 2026-01-15
-updated: 2026-01-20
-changelog:
-  - date: 2026-01-15
-    summary: Accepted initial ADR.
-  - date: 2026-01-20
-    summary: Clarified consequences.
----
-
-# ADR 0042: Example decision
-
-## Status
-
-Accepted
-
-## Context
-
-Context text.
-
-## Decision
-
-We decided.
-
-## Consequences
-
-Trade-offs.
-
-## Alternatives considered
-
-Other options.
-`;
+function loadValidAdrFixture(): string {
+  return readFileSync(validAdrFixturePath, "utf8");
+}
 
 function tempRepo(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
@@ -85,7 +54,7 @@ void test("extractAdrH1 parses title line", () => {
 });
 
 void test("parseAdrFrontmatter reads changelog list", () => {
-  const block = readFrontmatterFrom(VALID_ADR);
+  const block = readFrontmatterFrom(loadValidAdrFixture());
   const fm = parseAdrFrontmatter(block);
   assert.equal(fm.adr, "0042");
   assert.equal(fm.changelog?.length, 2);
@@ -105,7 +74,7 @@ void test("statusBodyMatchesFrontmatter allows superseded notes", () => {
 });
 
 void test("validateAdrFileContent accepts a complete ADR", () => {
-  const findings = validateAdrFileContent("0042-example.md", VALID_ADR, "0042");
+  const findings = validateAdrFileContent("0042-example.md", loadValidAdrFixture(), "0042");
   assert.deepEqual(findings, []);
 });
 
@@ -115,28 +84,25 @@ void test("validateAdrFileContent flags missing frontmatter", () => {
 });
 
 void test("validateAdrFileContent flags empty changelog", () => {
-  const body = VALID_ADR.replace(
-    /changelog:[\s\S]*?---/u,
-    "changelog: []\n---",
-  );
+  const body = loadValidAdrFixture().replace(/changelog:[\s\S]*?---/u, "changelog: []\n---");
   const findings = validateAdrFileContent("0042-example.md", body, "0042");
   assert.ok(findings.some((f) => f.message.includes("changelog")));
 });
 
 void test("validateAdrFileContent flags H1 and adr mismatch", () => {
-  const body = VALID_ADR.replace("# ADR 0042:", "# ADR 0099:");
+  const body = loadValidAdrFixture().replace("# ADR 0042:", "# ADR 0099:");
   const findings = validateAdrFileContent("0042-example.md", body, "0042");
   assert.ok(findings.some((f) => f.message.includes("H1 ADR number")));
 });
 
 void test("validateAdrFileContent flags invalid calendar created date", () => {
-  const body = VALID_ADR.replace("created: 2026-01-15", "created: 2026-02-30");
+  const body = loadValidAdrFixture().replace("created: 2026-01-15", "created: 2026-02-30");
   const findings = validateAdrFileContent("0042-example.md", body, "0042");
   assert.ok(findings.some((f) => f.message.includes("created")));
 });
 
 void test("validateAdrFileContent flags status mismatch", () => {
-  const body = VALID_ADR.replace("## Status\n\nAccepted", "## Status\n\nProposed");
+  const body = loadValidAdrFixture().replace("## Status\n\nAccepted", "## Status\n\nProposed");
   const findings = validateAdrFileContent("0042-example.md", body, "0042");
   assert.ok(findings.some((f) => f.message.includes("Status body")));
 });
@@ -156,7 +122,7 @@ void test("checkAdrs skips when docs/adr is absent", () => {
 void test("checkAdrs validates numbered files in docs/adr", () => {
   const repo = tempRepo("adr-valid-");
   try {
-    writeAdr(repo, "0042-example.md", VALID_ADR);
+    writeAdr(repo, "0042-example.md", loadValidAdrFixture());
     const result = checkAdrs(repo);
     assert.equal(result.skipped, false);
     assert.equal(result.fileCount, 1);
