@@ -26,6 +26,15 @@ function loadValidAdrFixture(): string {
   return readFileSync(validAdrFixturePath, "utf8");
 }
 
+function assertValidateFinding(body: string, messagePart: string): void {
+  const findings = validateAdrFileContent("0042-example.md", body, "0042");
+  assert.ok(findings.some((finding) => finding.message.includes(messagePart)));
+}
+
+function assertValidateFixture(mutator: (content: string) => string, messagePart: string): void {
+  assertValidateFinding(mutator(loadValidAdrFixture()), messagePart);
+}
+
 function tempRepo(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
@@ -84,27 +93,28 @@ void test("validateAdrFileContent flags missing frontmatter", () => {
 });
 
 void test("validateAdrFileContent flags empty changelog", () => {
-  const body = loadValidAdrFixture().replace(/changelog:[\s\S]*?---/u, "changelog: []\n---");
-  const findings = validateAdrFileContent("0042-example.md", body, "0042");
-  assert.ok(findings.some((f) => f.message.includes("changelog")));
+  assertValidateFixture(
+    (content) => content.replace(/changelog:[\s\S]*?---/u, "changelog: []\n---"),
+    "changelog",
+  );
 });
 
 void test("validateAdrFileContent flags H1 and adr mismatch", () => {
-  const body = loadValidAdrFixture().replace("# ADR 0042:", "# ADR 0099:");
-  const findings = validateAdrFileContent("0042-example.md", body, "0042");
-  assert.ok(findings.some((f) => f.message.includes("H1 ADR number")));
+  assertValidateFixture((content) => content.replace("# ADR 0042:", "# ADR 0099:"), "H1 ADR number");
 });
 
 void test("validateAdrFileContent flags invalid calendar created date", () => {
-  const body = loadValidAdrFixture().replace("created: 2026-01-15", "created: 2026-02-30");
-  const findings = validateAdrFileContent("0042-example.md", body, "0042");
-  assert.ok(findings.some((f) => f.message.includes("created")));
+  assertValidateFixture(
+    (content) => content.replace("created: 2026-01-15", "created: 2026-02-30"),
+    "created",
+  );
 });
 
 void test("validateAdrFileContent flags status mismatch", () => {
-  const body = loadValidAdrFixture().replace("## Status\n\nAccepted", "## Status\n\nProposed");
-  const findings = validateAdrFileContent("0042-example.md", body, "0042");
-  assert.ok(findings.some((f) => f.message.includes("Status body")));
+  assertValidateFixture(
+    (content) => content.replace("## Status\n\nAccepted", "## Status\n\nProposed"),
+    "Status body",
+  );
 });
 
 void test("checkAdrs skips when docs/adr is absent", () => {
