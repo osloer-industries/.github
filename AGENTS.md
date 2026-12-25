@@ -47,7 +47,7 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ### Architecture Decision Records (ADRs)
 
-- Numbered ADRs live in `docs/adr/NNNN-*.md` and follow `docs/adr/TEMPLATE.md`.
+- Numbered ADRs live under `docs/adr/` (four-digit prefix filenames) and follow `docs/adr/TEMPLATE.md`.
 - Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
   `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
   `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
