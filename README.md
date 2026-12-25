@@ -23,6 +23,7 @@ Reference contract: [typescript-node-template](https://github.com/osloer-industr
 | [ci-paths-scope.yml](.github/workflows/ci-paths-scope.yml) | Paths scope (`run-full-ci`, `workflows-changed`, `product-code-changed`, `run-codeql`) |
 | [agent-files-guard.yml](.github/workflows/agent-files-guard.yml) | Reject tracked agent session state and per-tool files (ADR 0010; allows `**/.agents/skills/**`) |
 | [agents-md-lint.yml](.github/workflows/agents-md-lint.yml) | AGENTS.md markdownlint and fleet desloppify gate |
+| [adr-lint.yml](.github/workflows/adr-lint.yml) | Validate numbered ADRs under `docs/adr/` (frontmatter, sections, changelog) |
 
 ### CodeQL SARIF security gate (artifact mode)
 

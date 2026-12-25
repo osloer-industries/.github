@@ -41,4 +41,16 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
 
+### Architecture Decision Records (ADRs)
+
+- Numbered ADRs live in `docs/adr/NNNN-*.md` and follow `docs/adr/TEMPLATE.md`.
+- Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
+  `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
+  `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
+  with `updated` on or after `created`), and a non-empty `changelog` list of `{ date: YYYY-MM-DD, summary }` entries
+  with real calendar dates.
+- Whenever you edit an existing numbered ADR, bump `updated` and append a `changelog` entry.
+- Keep `docs/adr/.markdownlint.json` disabling `MD025` (YAML `title` plus H1 false positive) while respecting repo
+  `MD013` line-length limits elsewhere.
+
 <!-- org-agent-workflow:end -->

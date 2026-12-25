@@ -45,16 +45,30 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
 
+### Architecture Decision Records (ADRs)
+
+- Numbered ADRs live in `docs/adr/NNNN-*.md` and follow `docs/adr/TEMPLATE.md`.
+- Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
+  `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
+  `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
+  with `updated` on or after `created`), and a non-empty `changelog` list of `{ date: YYYY-MM-DD, summary }` entries
+  with real calendar dates.
+- Whenever you edit an existing numbered ADR, bump `updated` and append a `changelog` entry.
+- Keep `docs/adr/.markdownlint.json` disabling `MD025` (YAML `title` plus H1 false positive) while respecting repo
+  `MD013` line-length limits elsewhere.
+
 <!-- org-agent-workflow:end -->
 
 ## Reusable workflow maintenance (this repository)
 
-- Like `workflow-security.yml`, `agents-md-lint.yml` and `agent-files-guard.yml` also list `pull_request` / `push` to
-  `main` so this repository exercises the reusables without a same-repo `uses: ./…` caller in `ci.yml`.
+- Like `workflow-security.yml`, `agents-md-lint.yml`, `adr-lint.yml` and `agent-files-guard.yml` also list
+  `pull_request` / `push` to `main` so this repository exercises the reusables without a same-repo `uses: ./…`
+  caller in `ci.yml`.
 - Cross-repo reusable workflows **inline** large TypeScript gates only where checkout is unsafe
   (`.github/scripts/zizmor-thresholds-inline.ts` in `workflow-security.yml`).
 - Workflows that sparse-checkout org scripts (`sonarcloud-zero-issues.yml`, `mutation-changed.yml`, `ci-passed.yml`,
-  `auto-merge.yml`, `agents-md-lint.yml`, `agent-files-guard.yml`, `codeql-javascript-typescript.yml`) must checkout at
+  `auto-merge.yml`, `agents-md-lint.yml`, `adr-lint.yml`, `agent-files-guard.yml`,
+  `codeql-javascript-typescript.yml`) must checkout at
   **`${{ job.workflow_sha }}`** (the commit in the caller’s `uses:` pin; not `github.workflow_sha`, which is the caller
   workflow).
 - CI enforces via `.github/scripts/assert-reusables-script-checkout.ts`; optional manual smoke via
@@ -151,6 +165,15 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Stable job check name: **`agent-files` / `Agent file guard`** (job id `agent-files`; override display name only via
   caller workflow job `name:` if needed).
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`Agent file guard unit tests`).
+
+## ADR lint (fleet standard)
+
+- Workflow: `.github/workflows/adr-lint.yml` (`workflow_call` plus `pull_request` / `push` to `main` on this
+  repository).
+- Canonical script: `.github/scripts/check-adrs.ts` (sparse checkout at `job.workflow_sha`).
+- Stable default check name: job **`ADR lint`** (override with `job-name`).
+- After editing the script, unit tests run in `.github/workflows/ci.yml` (`ADR lint unit tests`).
+- Exits successfully with a notice when `docs/adr/` has no numbered `NNNN-*.md` files (safe for pre-ADR repos).
 
 ## AGENTS.md lint (fleet desloppify)
 

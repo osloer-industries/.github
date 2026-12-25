@@ -66,6 +66,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `schedule` (06:15, 12:15, 18:15 UTC), `workflow_dispatch`, `workflow_call` |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
+| `adr-lint.yml` | ADR lint (override with `job-name`) | `pull_request`, `push` to default branch |
 | `agent-files-guard.yml` | Agent file guard (`agent-files` job) | `pull_request`, `push` to default branch |
 
 ### Reusable workflow inputs (workflow security)
@@ -525,6 +526,27 @@ jobs:
 ```
 
 When a reusables pin bumps the block version, update the marked region (and marker version) in `AGENTS.md`; the gate prints a unified diff on drift. Pair Dependabot org-reusables bumps with that sync in the same PR.
+
+### ADR lint (fleet Architecture Decision Records)
+
+Validates numbered `docs/adr/NNNN-*.md` files: YAML frontmatter (`adr`, `title`, `status`, `created`, `updated`, `changelog`), H1 title, required sections (`## Status`, `## Context`, `## Decision`, `## Consequences`, `## Alternatives considered`), and calendar dates. When `docs/adr/` is missing or has no numbered ADRs, the job succeeds with a workflow notice (safe before a repository adopts ADRs).
+
+| Input | Default | Purpose |
+| --- | --- | --- |
+| `job-name` | `ADR lint` | Check name |
+| `timeout-minutes` | `5` | Job timeout |
+
+```yaml
+jobs:
+  adr-lint:
+    uses: osloer-industries/.github/.github/workflows/adr-lint.yml@REUSABLES_SHA # v0.x.y
+
+  ci-passed:
+    needs:
+      # …other jobs…
+      - adr-lint
+    # …
+```
 
 ### Auto-merge (Dependabot and Release Please)
 
