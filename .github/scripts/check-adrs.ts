@@ -105,19 +105,44 @@ function flushOpenChangelogDate(entries: ChangelogEntry[], currentDate: string |
   return currentDate;
 }
 
+function leadingWhitespaceLength(line: string): number {
+  let index = 0;
+  while (index < line.length && (line[index] === " " || line[index] === "\t")) {
+    index++;
+  }
+  return index;
+}
+
+function parseChangelogDateLine(line: string): string | null {
+  const start = leadingWhitespaceLength(line);
+  const rest = line.slice(start);
+  if (!rest.startsWith("- date:")) {
+    return null;
+  }
+  return parseScalarYaml(rest.slice("- date:".length));
+}
+
+function parseChangelogSummaryLine(line: string): string | null {
+  const start = leadingWhitespaceLength(line);
+  if (!line.startsWith("summary:", start)) {
+    return null;
+  }
+  return parseScalarYaml(line.slice(start + "summary:".length));
+}
+
 function parseChangelogLine(
   line: string,
   entries: ChangelogEntry[],
   currentDate: string | undefined,
 ): string | undefined {
-  const dateMatch = /^\s*-\s+date:\s*(.+)$/u.exec(line);
-  if (dateMatch) {
+  const dateValue = parseChangelogDateLine(line);
+  if (dateValue !== null) {
     flushOpenChangelogDate(entries, currentDate);
-    return parseScalarYaml(dateMatch[1] ?? "");
+    return dateValue;
   }
-  const summaryMatch = /^\s+summary:\s*(.+)$/u.exec(line);
-  if (summaryMatch && currentDate !== undefined) {
-    entries.push({ date: currentDate, summary: parseScalarYaml(summaryMatch[1] ?? "") });
+  const summaryValue = parseChangelogSummaryLine(line);
+  if (summaryValue !== null && currentDate !== undefined) {
+    entries.push({ date: currentDate, summary: summaryValue });
     return undefined;
   }
   return currentDate;
