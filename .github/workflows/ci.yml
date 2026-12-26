@@ -49,6 +49,8 @@ jobs:
         run: node --experimental-strip-types .github/scripts/assert-nested-reusable-permissions.ts
       - name: Assert standalone reusable workflow trigger unit workflow
         run: node --experimental-strip-types .github/scripts/assert-reusable-workflow-triggers-unit-workflow.ts
+      - name: Assert agent-workflow LLM security contracts
+        run: node --experimental-strip-types .github/scripts/assert-agent-workflows.ts
 
   dot-github-tooling:
     name: dot-github tooling
@@ -139,6 +141,8 @@ jobs:
         run: node --test .github/scripts/test-assert-nested-reusable-permissions.test.ts
       - name: Run zizmor action pin unit tests
         run: node --test .github/scripts/test-assert-zizmor-action-pin.test.ts
+      - name: Run agent-workflow security contract unit tests
+        run: node --experimental-strip-types --test .github/scripts/test-assert-agent-workflows.test.ts
 
   package-manager-unit:
     name: Package manager unit tests
