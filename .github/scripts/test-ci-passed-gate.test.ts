@@ -188,6 +188,36 @@ void test("allows Sonar jobs skipped on workflow-only pull requests", () => {
   assert.deepEqual(findNeedsFailures(needs, "pull_request"), []);
 });
 
+function noProductCodeNeeds(markdownOnly: string) {
+  return {
+    "ci-paths-scope": {
+      result: "success",
+      outputs: {
+        "run-full-ci": "true",
+        "workflows-changed": "false",
+        "product-code-changed": "false",
+        "markdown-only": markdownOnly,
+      },
+    },
+    "sonar-analyze": { result: "skipped" },
+    "sonar-zero-open-issues": { result: "skipped" },
+    quality: { result: "success" },
+  };
+}
+
+void test("allows Sonar jobs skipped on Markdown-only pull requests, and only then", () => {
+  assert.deepEqual(findNeedsFailures(noProductCodeNeeds("true"), "pull_request"), []);
+  assert.deepEqual(findNeedsFailures(noProductCodeNeeds("false"), "pull_request"), [
+    "sonar-analyze: skipped",
+    "sonar-zero-open-issues: skipped",
+  ]);
+  assert.deepEqual(findNeedsFailures(noProductCodeNeeds("true"), "push"), ["sonar-analyze: skipped"]);
+  assert.deepEqual(
+    findNeedsFailures({ ...noProductCodeNeeds("true"), quality: { result: "skipped" } }, "pull_request"),
+    ["quality: skipped"],
+  );
+});
+
 void test("rejects sonar-zero-open-issues skipped, cancelled, or missing on pull_request", () => {
   const skipped = { "sonar-zero-open-issues": { result: "skipped" } };
   const cancelled = { "sonar-zero-open-issues": { result: "cancelled" } };
