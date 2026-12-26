@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.20](https://github.com/osloer-industries/.github/compare/v0.1.19...v0.1.20) (2026-12-26)
+
+
+### Features
+
+* **adr:** add org ADR standard and reusable adr-lint workflow ([#105](https://github.com/osloer-industries/.github/issues/105)) ([81bff01](https://github.com/osloer-industries/.github/commit/81bff011eafab9ddb5b3d7a39b0c357468abbb7f))
+
 ## [0.1.19](https://github.com/osloer-industries/.github/compare/v0.1.18...v0.1.19) (2026-12-24)
 
 
