@@ -1,7 +1,9 @@
 /**
- * Validates numbered Architecture Decision Records under docs/adr/.
+ * Validates numbered Architecture Decision Records under docs/adr/ and the folder around them.
+ * The standard is described in docs/adr/README.md of osloer-industries/.github.
  * Zero external dependencies — intended for org reusable adr-lint.yml.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -38,6 +40,10 @@ export interface AdrFinding {
 }
 
 const NUMBERED_ADR_RE = /^(\d{4})-.+\.md$/u;
+const ADR_FILENAME_RE = /^\d{4}(?:-[a-z0-9]+)+\.md$/u;
+const INDEX_LINK_RE = /\]\((?:\.\/)?(\d{4}-[^)#]+\.md)(?:#[^)]*)?\)/gu;
+const ADR_INDEX_FILE = "README.md";
+const REQUIRED_SUPPORT_FILES = [ADR_INDEX_FILE, "TEMPLATE.md", ".markdownlint.json"] as const;
 const H1_RE = /^# ADR (\d{4}): (.+)$/u;
 
 export function isValidCalendarDate(iso: string): boolean {
@@ -381,10 +387,19 @@ function validateAdrStatusSection(
 }
 
 function validateRequiredAdrSections(file: string, content: string, findings: AdrFinding[]): void {
+  const headings = new Set(content.split("\n").map((line) => line.trim()));
   for (const section of REQUIRED_ADR_SECTIONS) {
-    if (!content.includes(section)) {
+    if (!headings.has(section)) {
       pushFinding(findings, file, `missing required section ${JSON.stringify(section)}`);
     }
+  }
+}
+
+function validateUpdatedMatchesChangelog(file: string, fm: Partial<AdrFrontmatter>, findings: AdrFinding[]): void {
+  const dates = (fm.changelog ?? []).map((entry) => entry.date).filter((date) => isValidCalendarDate(date));
+  const newest = dates.toSorted(compareIsoDates).at(-1);
+  if (newest !== undefined && fm.updated !== undefined && fm.updated !== newest) {
+    pushFinding(findings, file, `frontmatter updated must equal the newest changelog date (${newest})`);
   }
 }
 
@@ -402,9 +417,87 @@ export function validateAdrFileContent(file: string, content: string, fileNumber
   validateAdrStatusField(file, fm, findings);
   validateAdrDateFields(file, fm, findings);
   validateChangelog(file, fm.changelog, findings);
+  validateUpdatedMatchesChangelog(file, fm, findings);
   validateAdrStatusSection(file, content, fm, findings);
   validateRequiredAdrSections(file, content, findings);
 
+  return findings;
+}
+
+function validateSupportFiles(entries: readonly string[], findings: AdrFinding[]): void {
+  for (const name of REQUIRED_SUPPORT_FILES) {
+    if (!entries.includes(name)) {
+      pushFinding(findings, name, "required file is missing from docs/adr/");
+    }
+  }
+}
+
+function validateAdrFilenames(entries: readonly string[], findings: AdrFinding[]): void {
+  const markdown = entries.filter((name) => name.toLowerCase().endsWith(".md"));
+  for (const name of markdown) {
+    if (name !== ADR_INDEX_FILE && name !== "TEMPLATE.md" && !ADR_FILENAME_RE.test(name)) {
+      pushFinding(findings, name, "filename must be README.md, TEMPLATE.md or NNNN-lower-kebab-case.md");
+    }
+  }
+}
+
+function validateUniqueNumbers(files: readonly string[], findings: AdrFinding[]): void {
+  const firstByNumber = new Map<string, string>();
+  for (const file of files) {
+    const number = file.slice(0, 4);
+    const first = firstByNumber.get(number);
+    if (first === undefined) {
+      firstByNumber.set(number, file);
+    } else {
+      pushFinding(findings, file, `ADR number ${number} is already used by ${first}`);
+    }
+  }
+}
+
+function validateAdrIndex(adrDir: string, files: readonly string[], findings: AdrFinding[]): void {
+  const indexPath = join(adrDir, ADR_INDEX_FILE);
+  if (!existsSync(indexPath)) {
+    return;
+  }
+  const linked = new Set(
+    Array.from(readFileSync(indexPath, "utf8").matchAll(INDEX_LINK_RE), (match) => match[1] ?? ""),
+  );
+  for (const file of files) {
+    if (!linked.has(file)) {
+      pushFinding(findings, ADR_INDEX_FILE, `index does not link ${file}`);
+    }
+  }
+  for (const target of linked) {
+    if (!files.includes(target)) {
+      pushFinding(findings, ADR_INDEX_FILE, `index links ${target}, which does not exist`);
+    }
+  }
+}
+
+/** A superseded ADR names its replacement in frontmatter, for example superseded-by: "0012". */
+function validateSupersededBy(
+  file: string,
+  content: string,
+  numbers: ReadonlySet<string>,
+  findings: AdrFinding[],
+): void {
+  const block = readFrontmatterBlock(content) ?? "";
+  if (readScalarFromBlock(block, "status")?.toLowerCase() !== "superseded") {
+    return;
+  }
+  const replacement = readScalarFromBlock(block, "superseded-by") ?? "";
+  if (replacement === file.slice(0, 4) || !numbers.has(replacement)) {
+    pushFinding(findings, file, 'superseded ADR must name an existing replacement, for example superseded-by: "0012"');
+  }
+}
+
+function validateAdrFolder(adrDir: string, files: readonly string[]): AdrFinding[] {
+  const findings: AdrFinding[] = [];
+  const entries = readdirSync(adrDir);
+  validateSupportFiles(entries, findings);
+  validateAdrFilenames(entries, findings);
+  validateUniqueNumbers(files, findings);
+  validateAdrIndex(adrDir, files, findings);
   return findings;
 }
 
@@ -421,14 +514,53 @@ export function checkAdrs(repoRoot: string): CheckAdrsResult {
     return { skipped: true, findings: [], fileCount: 0 };
   }
 
-  const findings: AdrFinding[] = [];
+  const findings = validateAdrFolder(adrDir, files);
+  const numbers = new Set(files.map((file) => file.slice(0, 4)));
   for (const file of files) {
     const match = NUMBERED_ADR_RE.exec(file);
     const fileNumber = match?.[1] ?? "";
     const content = readFileSync(join(adrDir, file), "utf8");
     findings.push(...validateAdrFileContent(file, content, fileNumber));
+    validateSupersededBy(file, content, numbers, findings);
   }
   return { skipped: false, findings, fileCount: files.length };
+}
+
+function changelogEntryKeys(content: string): string[] {
+  const entries = parseChangelogFromBlock(readFrontmatterBlock(content) ?? "") ?? [];
+  return entries.map((entry) => JSON.stringify(entry));
+}
+
+/** An ADR that differs from its base version needs a changelog entry the base version does not have. */
+export function validateChangelogGrew(file: string, before: string, after: string): AdrFinding[] {
+  if (before === after) {
+    return [];
+  }
+  const known = new Set(changelogEntryKeys(before));
+  return changelogEntryKeys(after).some((key) => !known.has(key))
+    ? []
+    : [{ file, message: "ADR changed without a new changelog entry" }];
+}
+
+function git(repoRoot: string, args: readonly string[]): string {
+  return execFileSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
+}
+
+/** Compares numbered ADRs with `baseRef`. Throws when the ref is missing, so CI fails instead of skipping the check. */
+export function checkChangelogsAgainstBase(repoRoot: string, baseRef: string): AdrFinding[] {
+  const base = git(repoRoot, ["rev-parse", "--verify", "--end-of-options", `${baseRef}^{commit}`]).trim();
+  const baseFiles = new Set(
+    git(repoRoot, ["ls-tree", "--name-only", base, "docs/adr/"]).split("\n").filter((path) => path.length > 0),
+  );
+  return listNumberedAdrFilenames(join(repoRoot, "docs", "adr"))
+    .filter((file) => baseFiles.has(`docs/adr/${file}`))
+    .flatMap((file) =>
+      validateChangelogGrew(
+        file,
+        git(repoRoot, ["show", `${base}:docs/adr/${file}`]),
+        readFileSync(join(repoRoot, "docs", "adr", file), "utf8"),
+      ),
+    );
 }
 
 export function resolveRepoRootFromArgv(argv: readonly string[]): string {
@@ -444,7 +576,7 @@ export function formatAdrFindings(findings: readonly AdrFinding[]): string {
 }
 
 /** @returns process exit code (0 success, 1 failure). */
-export function runCheckAdrsCli(repoRoot: string): number {
+export function runCheckAdrsCli(repoRoot: string, baseRef = ""): number {
   const result = checkAdrs(repoRoot);
   if (result.skipped) {
     process.stdout.write(
@@ -452,12 +584,14 @@ export function runCheckAdrsCli(repoRoot: string): number {
     );
     return 0;
   }
-  if (result.findings.length === 0) {
+  const findings =
+    baseRef === "" ? result.findings : [...result.findings, ...checkChangelogsAgainstBase(repoRoot, baseRef)];
+  if (findings.length === 0) {
     process.stdout.write(`  ✓  ${result.fileCount} ADR(s) valid\n`);
     return 0;
   }
-  process.stderr.write(`${formatAdrFindings(result.findings)}\n`);
-  process.stderr.write(`\n  ${result.findings.length} error(s) in ADR validation\n`);
+  process.stderr.write(`${formatAdrFindings(findings)}\n`);
+  process.stderr.write(`\n  ${findings.length} error(s) in ADR validation\n`);
   return 1;
 }
 
@@ -469,6 +603,6 @@ export function isDirectExecution(moduleUrl: string, argvEntry: string | undefin
 }
 
 if (isDirectExecution(import.meta.url, process.argv[1])) {
-  const code = runCheckAdrsCli(resolveRepoRootFromArgv(process.argv.slice(2)));
+  const code = runCheckAdrsCli(resolveRepoRootFromArgv(process.argv.slice(2)), process.env["ADR_CHECK_BASE_REF"]);
   process.exit(code);
 }

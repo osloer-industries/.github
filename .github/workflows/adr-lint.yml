@@ -30,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # On pull requests HEAD is the merge commit; depth 2 includes its first parent, the base branch.
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -46,4 +48,5 @@ jobs:
       - name: Validate Architecture Decision Records
         env:
           ADR_CHECK_REPO_ROOT: ${{ github.workspace }}
+          ADR_CHECK_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: node reusables/.github/scripts/check-adrs.ts "${ADR_CHECK_REPO_ROOT}"

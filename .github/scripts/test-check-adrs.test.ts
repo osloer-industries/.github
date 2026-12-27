@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   checkAdrs,
+  checkChangelogsAgainstBase,
   compareIsoDates,
   extractAdrH1,
   isValidCalendarDate,
@@ -16,6 +17,7 @@ import {
   runCheckAdrsCli,
   statusBodyMatchesFrontmatter,
   validateAdrFileContent,
+  validateChangelogGrew,
 } from "./check-adrs.ts";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -37,6 +39,29 @@ function assertValidateFixture(mutator: (content: string) => string, messagePart
 
 function tempRepo(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
+}
+
+/** Writes the support files the standard requires, with an index linking the given ADR files. */
+function writeAdrFolder(repo: string, indexed: readonly string[]): void {
+  writeAdr(repo, "README.md", indexed.map((name) => `- [${name.slice(0, 4)}](${name})\n`).join(""));
+  writeAdr(repo, "TEMPLATE.md", "# ADR 0000: Title\n");
+  writeAdr(repo, ".markdownlint.json", "{}\n");
+}
+
+function assertFolderFinding(setup: (repo: string) => void, messagePart: string): void {
+  const repo = tempRepo("adr-folder-");
+  try {
+    writeAdrFolder(repo, ["0042-example.md"]);
+    writeAdr(repo, "0042-example.md", loadValidAdrFixture());
+    setup(repo);
+    const messages = checkAdrs(repo).findings.map((finding) => `${finding.file}: ${finding.message}`);
+    assert.ok(
+      messages.some((message) => message.includes(messagePart)),
+      `expected ${JSON.stringify(messagePart)} in ${JSON.stringify(messages)}`,
+    );
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 }
 
 function writeAdr(repo: string, name: string, body: string): void {
@@ -132,11 +157,125 @@ void test("checkAdrs skips when docs/adr is absent", () => {
 void test("checkAdrs validates numbered files in docs/adr", () => {
   const repo = tempRepo("adr-valid-");
   try {
+    writeAdrFolder(repo, ["0042-example.md"]);
     writeAdr(repo, "0042-example.md", loadValidAdrFixture());
     const result = checkAdrs(repo);
     assert.equal(result.skipped, false);
     assert.equal(result.fileCount, 1);
     assert.deepEqual(result.findings, []);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+void test("checkAdrs requires the support files", () => {
+  assertFolderFinding((repo) => {
+    rmSync(join(repo, "docs", "adr", "TEMPLATE.md"));
+  }, "TEMPLATE.md: required file is missing");
+});
+
+void test("checkAdrs rejects filenames outside the standard", () => {
+  assertFolderFinding((repo) => {
+    writeAdr(repo, "notes.md", "# Notes\n");
+  }, "notes.md: filename must be");
+  assertFolderFinding((repo) => {
+    writeAdr(repo, "0043-Mixed_Case.md", loadValidAdrFixture());
+  }, "0043-Mixed_Case.md: filename must be");
+});
+
+void test("checkAdrs rejects duplicate ADR numbers", () => {
+  assertFolderFinding((repo) => {
+    writeAdr(repo, "0042-second.md", loadValidAdrFixture());
+  }, "ADR number 0042 is already used by 0042-example.md");
+});
+
+void test("checkAdrs keeps the index and the folder in step", () => {
+  assertFolderFinding((repo) => {
+    writeAdr(repo, "README.md", "# ADRs\n");
+  }, "index does not link 0042-example.md");
+  assertFolderFinding((repo) => {
+    writeAdrFolder(repo, ["0042-example.md", "0099-gone.md"]);
+  }, "index links 0099-gone.md, which does not exist");
+});
+
+function superseded(replacementLine: string): string {
+  return loadValidAdrFixture()
+    .replace("status: accepted\n", `status: superseded\n${replacementLine}`)
+    .replace("## Status\n\nAccepted", "## Status\n\nSuperseded");
+}
+
+void test("checkAdrs requires a superseded ADR to name an existing replacement", () => {
+  for (const line of ["", 'superseded-by: "0099"\n', 'superseded-by: "0042"\n']) {
+    assertFolderFinding((repo) => {
+      writeAdr(repo, "0042-example.md", superseded(line));
+    }, "must name an existing replacement");
+  }
+  const repo = tempRepo("adr-superseded-");
+  try {
+    writeAdrFolder(repo, ["0042-example.md", "0043-next.md"]);
+    writeAdr(repo, "0042-example.md", superseded('superseded-by: "0043"\n'));
+    writeAdr(repo, "0043-next.md", loadValidAdrFixture().replaceAll("0042", "0043"));
+    assert.deepEqual(checkAdrs(repo).findings, []);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+void test("validateAdrFileContent requires updated to equal the newest changelog date", () => {
+  assertValidateFixture(
+    (content) => content.replace(/^updated: .*$/mu, "updated: 2026-12-31"),
+    "updated must equal the newest changelog date",
+  );
+});
+
+void test("validateAdrFileContent matches required sections as whole headings", () => {
+  assertValidateFixture((content) => content.replace("## Decision\n", "## Decision drivers\n"), "missing required section");
+});
+
+const NEW_ENTRY = "    summary: Clarified consequences.\n  - date: 2026-01-20\n    summary: Second edit that day.\n";
+
+function withNewEntry(content: string): string {
+  return content.replace("    summary: Clarified consequences.\n", NEW_ENTRY);
+}
+
+void test("validateChangelogGrew requires a new entry only when the ADR changed", () => {
+  const before = loadValidAdrFixture();
+  const edited = before.replace("Ctx.", "Changed context.");
+  assert.deepEqual(validateChangelogGrew("a.md", before, before), []);
+  assert.equal(validateChangelogGrew("a.md", before, edited).length, 1);
+  assert.deepEqual(validateChangelogGrew("a.md", before, withNewEntry(edited)), []);
+});
+
+void test("validateChangelogGrew does not count removing an entry as a new one", () => {
+  const before = loadValidAdrFixture();
+  const shorter = before.replace("  - date: 2026-01-20\n    summary: Clarified consequences.\n", "");
+  assert.equal(validateChangelogGrew("a.md", before, shorter).length, 1);
+});
+
+void test("the base comparison covers edited ADRs, ignores new ones and fails on a missing ref", () => {
+  const repo = tempRepo("adr-base-");
+  const git = (...args: string[]): void => {
+    execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdio: "pipe" });
+  };
+  try {
+    git("init", "-q");
+    writeAdrFolder(repo, ["0042-example.md"]);
+    writeAdr(repo, "0042-example.md", loadValidAdrFixture());
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    const edited = loadValidAdrFixture().replace("Ctx.", "Changed context.");
+    writeAdr(repo, "0042-example.md", edited);
+    writeAdr(repo, "0043-new.md", loadValidAdrFixture().replaceAll("0042", "0043"));
+    writeAdrFolder(repo, ["0042-example.md", "0043-new.md"]);
+    assert.deepEqual(
+      checkChangelogsAgainstBase(repo, "HEAD").map((finding) => finding.file),
+      ["0042-example.md"],
+    );
+    assert.equal(runCheckAdrsCli(repo, "HEAD"), 1);
+    assert.equal(runCheckAdrsCli(repo), 0);
+    writeAdr(repo, "0042-example.md", withNewEntry(edited));
+    assert.equal(runCheckAdrsCli(repo, "HEAD"), 0);
+    assert.throws(() => checkChangelogsAgainstBase(repo, "no-such-ref"));
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
