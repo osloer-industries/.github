@@ -24,7 +24,7 @@ export function stripLeadingHtmlComments(body: string): string {
 export function extractWhySectionBody(body: string): string | null {
   const trimmed = stripLeadingHtmlComments(body);
   const headingMatch = /^##\s+Why\b/im.exec(trimmed);
-  if (headingMatch === null || headingMatch.index !== 0) {
+  if (headingMatch?.index !== 0) {
     return null;
   }
   const contentStart = headingMatch.index + headingMatch[0].length;
@@ -42,10 +42,10 @@ function isWhyPlaceholderLine(line: string): boolean {
   if (/^-\s*$/u.test(trimmed)) {
     return true;
   }
-  if (/^-\s+\*\*[^*]+:\*\*\s*(?:Closes\s*#)?\s*$/iu.test(trimmed)) {
+  if (trimmed === "- **Original request:**" || trimmed === "- **Problem solved:**") {
     return true;
   }
-  return false;
+  return /^-\s+\*\*Linked issue:\*\*\s*Closes\s*#\s*$/iu.test(trimmed);
 }
 
 export function whySectionNonempty(section: string | null): boolean {
