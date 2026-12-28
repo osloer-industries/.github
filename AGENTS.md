@@ -2,7 +2,7 @@
 
 Shared reusable GitHub Actions workflows and TypeScript CI gates for the org.
 
-<!-- org-agent-workflow:start v0.1.4 -->
+<!-- org-agent-workflow:start v0.1.5 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -35,6 +35,9 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ### Pull requests
 
+- Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
+  and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
+  see the repository `AGENTS.md` for repo-specific verification steps.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
@@ -155,6 +158,18 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Canonical script: `.github/scripts/run-mutation-changed.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`Mutation`** (override with `job-name`).
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`Mutation changed unit tests`).
+
+## PR Why section gate
+
+- Org default template: `.github/pull_request_template.md` (fleet repos without a local override inherit it from this
+  repository).
+- Workflow: `.github/workflows/pr-why-section.yml` (`workflow_call`).
+- Canonical script: `.github/scripts/pr-why-section-gate.ts` (sparse checkout at `job.workflow_sha` when called as a
+  reusable).
+- Stable job check name: **`PR Why section`** (override with `job-name`).
+- This repository enforces the gate from `.github/workflows/ci.yml` job **`pr-why-section`** on `pull_request` events
+  (listed in **`ci-passed`** `needs:`). Dependabot and Release Please PRs are exempt.
+- After editing the script, unit tests run in `.github/workflows/ci.yml` (`PR Why section unit tests`).
 
 ## Agent file guard (ADR 0010)
 

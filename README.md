@@ -9,6 +9,7 @@ Reference contract: [typescript-node-template](https://github.com/osloer-industr
 | File | Purpose |
 | --- | --- |
 | [semantic-pull-request.yml](.github/workflows/semantic-pull-request.yml) | Conventional Commit pull request titles |
+| [pr-why-section.yml](.github/workflows/pr-why-section.yml) | Require a non-empty `## Why` at the top of the pull request description |
 | [codeql-javascript-typescript.yml](.github/workflows/codeql-javascript-typescript.yml) | CodeQL for JS/TS (optional SARIF artifact mode without Code Scanning upload) |
 | [dependency-review.yml](.github/workflows/dependency-review.yml) | Pull request dependency review (`mode: auto` — GitHub on public repos, OSV-Scanner PR on private) |
 | [release-please.yml](.github/workflows/release-please.yml) | Release Please (reusable) |
