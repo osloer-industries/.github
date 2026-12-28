@@ -37,3 +37,6 @@ paths:
   .github/workflows/codeql-javascript-typescript.yml:
     ignore:
       - 'property "workflow_sha" is not defined in object type'
+  .github/workflows/pr-why-section.yml:
+    ignore:
+      - 'property "workflow_sha" is not defined in object type'
