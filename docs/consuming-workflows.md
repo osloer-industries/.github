@@ -54,6 +54,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | Workflow file | Check name(s) | Caller triggers |
 | --- | --- | --- |
 | `semantic-pull-request.yml` | Semantic pull request | `pull_request` (types: opened, reopened, edited, synchronize) |
+| `pr-why-section.yml` | PR Why section (override with `job-name`) | `workflow_call` from the caller CI workflow (`pull_request` job) |
 | `codeql-javascript-typescript.yml` | Analyze JavaScript and TypeScript | `pull_request`, `push` to default branch, optional weekly `schedule` |
 | `dependency-review.yml` | Review dependency changes | `pull_request` |
 | `release-please.yml` | Prepare or publish release | `push` to default branch, `workflow_dispatch` |
@@ -162,6 +163,27 @@ Omit `package-manager` (or set `npm`) to keep existing npm behavior unchanged.
 This repository's [`ci.yml`](.github/workflows/ci.yml) exercise **npm and bun** via mirrored steps aligned with `node-npm-quality.yml` and `node-setup-smoke.yml` on `test-fixtures/package-manager-smoke/{npm,bun}` (`github.sha` substitutes for `job.workflow_sha` when testing the current commit). Same-repo `workflow_call` with `uses: ./…` fails zizmor `self-repository`; `${{ github.sha }}` in `uses:` fails actionlint — so **Sonar zero open issues** is an **inlined** job in `ci.yml`, and **auto-merge** is triggered directly on the reusable workflow via `schedule` / `workflow_dispatch` (no thin caller).
 
 ## Caller examples
+
+### Pull request `## Why` section
+
+Org default template: [`.github/pull_request_template.md`](../.github/pull_request_template.md) in this repository (inherited by other org repos without a local override). Enforce a non-empty `## Why` at the top of the description with the reusable gate (Dependabot and Release Please PRs are exempt).
+
+This repository runs the gate from [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) job **`pr-why-section`** on `pull_request` events (included in **`ci-passed`**). Consumers call the reusable from their main CI workflow:
+
+```yaml
+  pr-why-section:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: osloer-industries/.github/.github/workflows/pr-why-section.yml@REUSABLES_SHA # v0.x.y
+
+  ci-passed:
+    needs:
+      # …other jobs…
+      - pr-why-section
+```
+
+Stable check name: job **`PR Why section`** (override with input `job-name`).
 
 ### Semantic pull request title
 

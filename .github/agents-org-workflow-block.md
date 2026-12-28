@@ -1,4 +1,4 @@
-<!-- org-agent-workflow:start v0.1.4 -->
+<!-- org-agent-workflow:start v0.1.5 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -31,6 +31,9 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ### Pull requests
 
+- Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
+  and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
+  see the repository `AGENTS.md` for repo-specific verification steps.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass

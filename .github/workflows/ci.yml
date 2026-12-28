@@ -369,6 +369,38 @@ jobs:
       - name: Run mutation changed unit tests
         run: node --test .github/scripts/test-run-mutation-changed.test.ts
 
+  pr-why-section-unit:
+    name: PR Why section unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Run PR Why section unit tests
+        run: node --test .github/scripts/test-pr-why-section-gate.test.ts
+
+  pr-why-section:
+    if: github.event_name == 'pull_request'
+    name: PR Why section
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Require ## Why at top of pull request description
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+          PULL_REQUEST_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+          PULL_REQUEST_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: node .github/scripts/pr-why-section-gate.ts
+
   sonar-zero-open-issues:
     if: github.event_name == 'pull_request'
     name: SonarCloud zero open issues
@@ -493,6 +525,8 @@ jobs:
       - adr-lint-unit
       - agent-files-guard-unit
       - mutation-changed-unit
+      - pr-why-section-unit
+      - pr-why-section
       - sonar-zero-open-issues
       - zizmor-fail-closed-self-test
     if: always()

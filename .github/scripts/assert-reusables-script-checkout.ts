@@ -13,6 +13,7 @@ const WORKFLOWS = [
   ".github/workflows/adr-lint.yml",
   ".github/workflows/agent-files-guard.yml",
   ".github/workflows/codeql-javascript-typescript.yml",
+  ".github/workflows/pr-why-section.yml",
 ] as const;
 
 for (const workflowPath of WORKFLOWS) {
