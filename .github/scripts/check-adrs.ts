@@ -40,6 +40,7 @@ export interface AdrFinding {
 }
 
 const NUMBERED_ADR_RE = /^(\d{4})-.+\.md$/u;
+const GIT_EXECUTABLE = "/usr/bin/git";
 const ADR_FILENAME_RE = /^\d{4}(?:-[a-z0-9]+)+\.md$/u;
 const INDEX_LINK_RE = /\]\((?:\.\/)?(\d{4}-[^)#]+\.md)(?:#[^)]*)?\)/gu;
 const ADR_INDEX_FILE = "README.md";
@@ -543,7 +544,7 @@ export function validateChangelogGrew(file: string, before: string, after: strin
 }
 
 function git(repoRoot: string, args: readonly string[]): string {
-  return execFileSync("git", ["-C", repoRoot, ...args], { encoding: "utf8" });
+  return execFileSync(GIT_EXECUTABLE, ["-C", repoRoot, ...args], { encoding: "utf8" });
 }
 
 /** Compares numbered ADRs with `baseRef`. Throws when the ref is missing, so CI fails instead of skipping the check. */
