@@ -94,6 +94,17 @@ jobs:
             break
           done
           echo "product-code-changed=$product" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: osloer-industries/.github
+          ref: ${{ job.workflow_sha }}
+          path: reusables-codeql-scope
+          sparse-checkout: .github/scripts/ci-paths-run-codeql.ts
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
       - name: Detect CodeQL scope
         id: run-codeql
         env:
@@ -101,12 +112,4 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [ "$RUN_FULL_CI" != "true" ]; then
-            echo "run-codeql=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            echo "run-codeql=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "run-codeql=true" >> "$GITHUB_OUTPUT"
+          node reusables-codeql-scope/.github/scripts/ci-paths-run-codeql.ts >> "$GITHUB_OUTPUT"
