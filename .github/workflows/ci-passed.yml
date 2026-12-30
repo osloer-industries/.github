@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: ./.github/actions/ci-passed-gate
+      - uses: $/.github/actions/ci-passed-gate
         with:
           needs-json: ${{ inputs.needs-json }}
           github-event-name: ${{ github.event_name }}

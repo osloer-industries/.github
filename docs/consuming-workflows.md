@@ -738,7 +738,8 @@ jobs:
 ```
 
 This repository’s [`ci.yml`](.github/workflows/ci.yml) ends with a `ci-passed` job that runs the **composite**
-`./.github/actions/ci-passed-gate`. [`workflow-security.yml`](.github/workflows/workflow-security.yml) still lists
+`$/.github/actions/ci-passed-gate` when calling the composite from this repository; consumers pin
+`osloer-industries/.github/.github/actions/ci-passed-gate@REUSABLES_SHA`. [`workflow-security.yml`](.github/workflows/workflow-security.yml) still lists
 `pull_request` / `push` here so the gate runs on every change to this repository without a same-repo `workflow_call`.
 [`pr-title.yml`](.github/workflows/pr-title.yml) omits `synchronize` and sets `concurrency` like other thin callers.
 

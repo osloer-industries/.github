@@ -538,7 +538,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: ./.github/actions/ci-passed-gate
+      - uses: $/.github/actions/ci-passed-gate
         with:
           needs-json: ${{ toJSON(needs) }}
           github-event-name: ${{ github.event_name }}

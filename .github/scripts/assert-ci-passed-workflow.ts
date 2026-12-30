@@ -25,7 +25,10 @@ const ci = readRequiredFile(CI_WORKFLOW);
 const script = readRequiredFile(GATE_SCRIPT);
 
 const reusableNeedles: [string, string][] = [
-  ["uses: ./.github/actions/ci-passed-gate", "must run the ci-passed-gate composite (no sparse script checkout)"],
+  [
+    "uses: $/.github/actions/ci-passed-gate",
+    "must run the ci-passed-gate composite with self-repo $/ syntax (no sparse script checkout)",
+  ],
   ["needs-json", "must accept needs-json input"],
   ["github-event-name", "must pass github.event_name into the composite"],
   ["sonar-zero-issues-job", "must accept sonar-zero-issues-job input for Sonar zero-issues caller job id"],
@@ -80,7 +83,7 @@ const hasReusableCiPassed =
   ci.includes("uses: ./.github/workflows/ci-passed.yml");
 const hasCompositeCiPassed =
   ci.includes("uses: osloer-industries/.github/.github/actions/ci-passed-gate@") ||
-  ci.includes("uses: ./.github/actions/ci-passed-gate");
+  ci.includes("uses: $/.github/actions/ci-passed-gate");
 const hasInlineCiPassed = ci.includes("node .github/scripts/ci-passed-gate.ts");
 if (!hasReusableCiPassed && !hasInlineCiPassed && !hasCompositeCiPassed) {
   fail(
