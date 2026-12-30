@@ -53,9 +53,9 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 
 | Workflow file | Check name(s) | Caller triggers |
 | --- | --- | --- |
-| `semantic-pull-request.yml` | Semantic pull request | `pull_request` (types: opened, reopened, edited, synchronize) |
+| `semantic-pull-request.yml` | Semantic pull request | `pull_request` (types: opened, reopened, edited — not `synchronize`) |
 | `pr-why-section.yml` | PR Why section (override with `job-name`) | `workflow_call` from the caller CI workflow (`pull_request` job) |
-| `codeql-javascript-typescript.yml` | Analyze JavaScript and TypeScript | `pull_request`, `push` to default branch, optional weekly `schedule` |
+| `codeql-javascript-typescript.yml` | Analyze JavaScript and TypeScript | `workflow_call` from CI on `push` to default branch, weekly `schedule`, `merge_group` — not `pull_request` |
 | `dependency-review.yml` | Review dependency changes | `pull_request` |
 | `release-please.yml` | Prepare or publish release | `push` to default branch, `workflow_dispatch` |
 | `sonarqube-cloud-node.yml` | Analyze | `pull_request`, `push` to default branch |
@@ -194,61 +194,50 @@ name: Pull request title
 
 on:
   pull_request:
-    types: [opened, reopened, edited, synchronize]
+    types: [opened, reopened, edited]
 
 permissions:
   contents: read
 
+concurrency:
+  group: pr-title-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   semantic-title:
+    permissions:
+      pull-requests: read
     uses: osloer-industries/.github/.github/workflows/semantic-pull-request.yml@REUSABLES_SHA # v0.x.y
 ```
 
 ### CodeQL
 
+Call CodeQL from the main CI workflow (or a dedicated workflow) on **`push` to the default branch**, optional weekly
+`schedule`, and **`merge_group`** — not on every `pull_request`. That matches org `ci-paths-scope` (`run-codeql` is
+`false` on PRs) while keeping `main` protected via post-merge analysis and merge-queue runs.
+
 ```yaml
-name: CodeQL
-
-on:
-  pull_request:
-  push:
-    branches: [main]
-  schedule:
-    - cron: "17 3 * * 1"
-
-permissions:
-  contents: read
-  security-events: write
-
-concurrency:
-  group: codeql-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  analyze:
+# Inside CI jobs (preferred), or a workflow with only push / schedule / merge_group triggers:
+  codeql:
+    needs: ci-paths-scope
+    if: |
+      needs.ci-paths-scope.outputs.run-full-ci == 'true' &&
+      github.event_name != 'pull_request'
     uses: osloer-industries/.github/.github/workflows/codeql-javascript-typescript.yml@REUSABLES_SHA # v0.x.y
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
 ```
 
-Private repositories without GitHub Advanced Security cannot upload to Code Scanning. Use artifact mode so CodeQL still gates merges on security findings:
+Private repositories without GitHub Advanced Security cannot upload to Code Scanning. Use artifact mode so CodeQL still gates security on `main`:
 
 ```yaml
-name: CodeQL
-
-on:
-  pull_request:
-  push:
-    branches: [main]
-
-permissions:
-  contents: read
-  actions: read
-
-concurrency:
-  group: codeql-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  analyze:
+  codeql:
+    needs: ci-paths-scope
+    if: |
+      needs.ci-paths-scope.outputs.run-full-ci == 'true' &&
+      github.event_name != 'pull_request'
     uses: osloer-industries/.github/.github/workflows/codeql-javascript-typescript.yml@REUSABLES_SHA # v0.x.y
     permissions:
       contents: read
@@ -648,14 +637,14 @@ Run quality/tests, workflow-security, CodeQL, SonarCloud zero-open-issues, and a
 | --- | --- |
 | `sonar-zero-open-issues` | non–`pull_request` events (PR-only caller job) |
 | `sonar-analyze` | `merge_group` only (queue commits skip PR-oriented Sonar analyse; CodeQL and tests still run) |
-| `codeql` | `pull_request` when `run-codeql` is `false` (docs/config-only); always on `push` / `schedule` / `merge_group` when `run-full-ci` |
+| `codeql` | `pull_request` (org policy: skip PR CodeQL; gate on `push` / `schedule` / `merge_group`); also when `run-full-ci` is `false` |
 | `workflow-security` | job-level `if` skipped the run (no workflow file changes) |
 | `fleet-adoption-doc` | `pull_request` when `workflows-changed` is `false`; `push` / `schedule` / `merge_group` when `run-full-ci` is `false` |
 | Heavy jobs (`quality`, scanners, …) | `ci-paths-scope` output `run-full-ci` is `false` (docs-only PR) |
 
 **Org rulesets:** require only the check **`ci-passed`**. Do not list individual scanner jobs as required.
 
-**Paths scope:** call `ci-paths-scope.yml` first; gate other jobs with `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. Run workflow-security only when `workflows-changed == 'true'` (still under full CI). Gate CodeQL with `run-codeql` on pull requests (source, scripts, `*.{ts,js}`, `.github/workflows/**`); keep CodeQL on `push`, `schedule`, and `merge_group`. Skip CI Sonar jobs on pull requests when `product-code-changed == 'false'` (workflow pins only); `ci-passed-gate` allows that skip.
+**Paths scope:** call `ci-paths-scope.yml` first; gate other jobs with `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. Run workflow-security only when `workflows-changed == 'true'` (still under full CI). Skip CodeQL on `pull_request`; keep it on `push`, `schedule`, and `merge_group` when `run-full-ci` is `true` (`run-codeql` is `false` on PRs). Skip CI Sonar jobs on pull requests when `product-code-changed == 'false'` (workflow pins only); `ci-passed-gate` allows that skip.
 
 **PR title caller:** `types: [opened, reopened, edited]` only (not `synchronize`); define `concurrency` on the caller workflow.
 
@@ -702,10 +691,7 @@ jobs:
     needs: ci-paths-scope
     if: |
       needs.ci-paths-scope.outputs.run-full-ci == 'true' &&
-      (
-        github.event_name != 'pull_request' ||
-        needs.ci-paths-scope.outputs.run-codeql == 'true'
-      )
+      github.event_name != 'pull_request'
     uses: osloer-industries/.github/.github/workflows/codeql-javascript-typescript.yml@REUSABLES_SHA # v0.x.y
     permissions:
       contents: read
@@ -751,7 +737,10 @@ jobs:
           github-event-name: ${{ github.event_name }}
 ```
 
-This repository’s [`ci.yml`](.github/workflows/ci.yml) ends with an **inlined** `ci-passed` job (same `ci-passed-gate.ts` logic). [`workflow-security.yml`](.github/workflows/workflow-security.yml) still lists `pull_request` / `push` here so the gate runs on every change to this repository without a same-repo `workflow_call`.
+This repository’s [`ci.yml`](.github/workflows/ci.yml) ends with a `ci-passed` job that runs the **composite**
+`./.github/actions/ci-passed-gate`. [`workflow-security.yml`](.github/workflows/workflow-security.yml) still lists
+`pull_request` / `push` here so the gate runs on every change to this repository without a same-repo `workflow_call`.
+[`pr-title.yml`](.github/workflows/pr-title.yml) omits `synchronize` and sets `concurrency` like other thin callers.
 
 ### Merge queue (`merge_group`)
 
@@ -770,7 +759,7 @@ Behaviour with these reusables:
 - **Mutation** (`mutation-changed.yml`): changed-file mutation runs on `merge_group`, diffing `github.event.merge_group.base_sha`…`head_sha` (same as pull requests).
 - **SonarCloud zero open issues**: remains pull-request-only; the gate allows it to be `skipped` on `merge_group`.
 - **Sonar analyse** (`sonarqube-cloud-node.yml`): skip the caller job on `merge_group` (see the `sonar-analyze` `if:` in the CI example above). `ci-passed-gate` allows that skip **only** on `merge_group`.
-- **CodeQL, tests, quality, workflow-security**: keep running when `run-full-ci` is true (CodeQL is always on for non–`pull_request` events, including `merge_group`).
+- **CodeQL, tests, quality, workflow-security**: keep running when `run-full-ci` is true; CodeQL runs on non–`pull_request` events (`push`, `schedule`, `merge_group`), not on PR synchronize pushes.
 
 This repository’s own [`ci.yml`](.github/workflows/ci.yml) lists `merge_group` so the inlined `ci-passed` gate is exercised on queue commits.
 

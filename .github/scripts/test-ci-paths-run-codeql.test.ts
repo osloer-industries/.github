@@ -22,9 +22,9 @@ void test("resolveRunCodeql on push and schedule when full CI runs", () => {
   assert.equal(resolveRunCodeql([], "push", false), false);
 });
 
-void test("resolveRunCodeql on pull_request only when code paths change", () => {
+void test("resolveRunCodeql is always false on pull_request (CodeQL runs on main push, schedule, merge_group)", () => {
   assert.equal(resolveRunCodeql(["docs/foo.md"], "pull_request", true), false);
-  assert.equal(resolveRunCodeql([".github/dependabot.yml"], "pull_request", true), false);
-  assert.equal(resolveRunCodeql([".github/workflows/ci.yml"], "pull_request", true), true);
-  assert.equal(resolveRunCodeql(["src/a.ts", "docs/x.md"], "pull_request", true), true);
+  assert.equal(resolveRunCodeql([".github/workflows/ci.yml"], "pull_request", true), false);
+  assert.equal(resolveRunCodeql(["src/a.ts"], "pull_request", true), false);
+  assert.equal(resolveRunCodeql([], "pull_request", false), false);
 });

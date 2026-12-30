@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Compute ci-paths-scope run-codeql output from changed paths and event context.
- * Keep path rules aligned with the bash step in ci-paths-scope.yml.
+ * Keep logic aligned with the bash step in ci-paths-scope.yml (CodeQL off pull_request).
  */
 
 import { execFileSync } from "node:child_process";
@@ -35,7 +35,7 @@ export function pathTriggersCodeql(path: string): boolean {
 }
 
 export function resolveRunCodeql(
-  changedPaths: readonly string[],
+  _changedPaths: readonly string[],
   eventName: string,
   runFullCi: boolean,
 ): boolean {
@@ -43,15 +43,10 @@ export function resolveRunCodeql(
     return false;
   }
   const event = eventName.trim();
-  if (event !== "pull_request") {
-    return true;
+  if (event === "pull_request") {
+    return false;
   }
-  for (const path of changedPaths) {
-    if (pathTriggersCodeql(path)) {
-      return true;
-    }
-  }
-  return false;
+  return true;
 }
 
 function listChangedPaths(baseSha: string): string[] {
