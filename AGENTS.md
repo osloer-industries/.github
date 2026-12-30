@@ -92,6 +92,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   config; exercised via `.github/package.json` `npm run check`).
 - Unit tests use **`node --test`** on Node 24; use **`--experimental-strip-types`** only where already used in this
   repository.
+- **Exact dependency versions (ADR 0001):** `.github/scripts/check-exact-dependencies.ts` in `node-npm-quality.yml`;
+  unit tests in `Package manager unit tests`.
 - Do not edit org rulesets, repository settings, or consumer repos from this repository unless explicitly asked.
 
 ## SonarCloud zero open issues
@@ -158,12 +160,6 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Stable default check name: job **`Analyze JavaScript and TypeScript`**.
 - After editing the script, unit tests run in `.github/workflows/codeql-gate-ci.yml` (fixture unit tests and live
   vulnerable-fixture gate).
-
-## Exact dependency versions (ADR 0001)
-
-- Gate script: `.github/scripts/check-exact-dependencies.ts` (runs from **`node-npm-quality.yml`** before install).
-- ADR: `docs/adr/0001-exact-dependency-versions.md`.
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Package manager unit tests` job).
 
 ## Mutation (changed src)
 

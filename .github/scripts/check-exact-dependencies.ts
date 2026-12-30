@@ -12,13 +12,28 @@ import { parsePackageManager, type PackageManager } from "../actions/package-man
 
 const GIT = process.env.EXACT_DEPS_GIT_PATH ?? "git";
 const DEP_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "overrides"] as const;
-const EXACT_SEMVER =
-  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z][-0-9A-Za-z.]*)?(?:\+[0-9A-Za-z][-0-9A-Za-z.]*)?$/u;
-const NON_REGISTRY =
-  /^(?:file:|link:|git\+|git:\/\/|ssh:\/\/|http:|https:|github:|workspace:|catalog:)/u;
+const EXACT_SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z][\w.-]*)?(\+[0-9A-Za-z][\w.-]*)?$/u;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+
+function plainVersionIsExact(raw: string): boolean {
+  if (/^[\^~<>=]/u.test(raw) || raw.includes("||") || raw.includes("*")) {
+    return false;
+  }
+  if (/\.x$/iu.test(raw) || raw.endsWith(".x")) {
+    return false;
+  }
+  return EXACT_SEMVER.test(raw);
+}
+
+function nonRegistrySpecifierIsExact(raw: string): boolean {
+  if (raw.startsWith("workspace:") || raw.startsWith("catalog:")) {
+    const tail = raw.slice(raw.indexOf(":") + 1).trim();
+    return tail.length === 0 || plainVersionIsExact(tail);
+  }
+  return true;
+}
 
 /** Exported for unit tests. */
 export function isExactInstallSpecifier(specifier: string): boolean {
@@ -31,17 +46,19 @@ export function isExactInstallSpecifier(specifier: string): boolean {
     const at = rest.lastIndexOf("@");
     return at >= 1 && isExactInstallSpecifier(rest.slice(at + 1));
   }
-  if (NON_REGISTRY.test(raw)) {
-    if (raw.startsWith("workspace:") || raw.startsWith("catalog:")) {
-      const tail = raw.slice(raw.indexOf(":") + 1).trim();
-      return tail.length === 0 || isExactInstallSpecifier(tail);
-    }
-    return true;
+  if (
+    raw.startsWith("file:") ||
+    raw.startsWith("link:") ||
+    raw.startsWith("git") ||
+    raw.startsWith("http:") ||
+    raw.startsWith("https:") ||
+    raw.startsWith("github:") ||
+    raw.startsWith("workspace:") ||
+    raw.startsWith("catalog:")
+  ) {
+    return nonRegistrySpecifierIsExact(raw);
   }
-  if (/^[\^~<>=]/u.test(raw) || raw.includes("||") || raw.includes("*") || /\.x(?:\.|$)/iu.test(raw)) {
-    return false;
-  }
-  return EXACT_SEMVER.test(raw);
+  return plainVersionIsExact(raw);
 }
 
 function trackedPackageJsonFiles(repoRoot: string): string[] {
@@ -58,24 +75,54 @@ function trackedPackageJsonFiles(repoRoot: string): string[] {
     .map((rel) => join(repoRoot, rel));
 }
 
-function configOk(pm: PackageManager, ...roots: string[]): boolean {
-  for (const root of roots) {
-    if (pm === "npm") {
-      const npmrc = join(root, ".npmrc");
-      if (existsSync(npmrc) && /(?:^|\n)\s*save-exact\s*=\s*true\s*(?:\n|$)/iu.test(readFileSync(npmrc, "utf8"))) {
-        return true;
-      }
-    } else {
-      const bunfig = join(root, "bunfig.toml");
-      if (
-        existsSync(bunfig) &&
-        /\[install\][\s\S]*?\bexact\s*=\s*true\b/iu.test(readFileSync(bunfig, "utf8"))
-      ) {
-        return true;
-      }
+function npmrcHasSaveExact(root: string): boolean {
+  const npmrc = join(root, ".npmrc");
+  if (!existsSync(npmrc)) {
+    return false;
+  }
+  for (const line of readFileSync(npmrc, "utf8").split("\n")) {
+    if (/^save-exact\s*=\s*true\s*$/iu.test(line.trim())) {
+      return true;
     }
   }
   return false;
+}
+
+function bunfigHasInstallExact(root: string): boolean {
+  const bunfig = join(root, "bunfig.toml");
+  if (!existsSync(bunfig)) {
+    return false;
+  }
+  let inInstall = false;
+  for (const line of readFileSync(bunfig, "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed === "[install]") {
+      inInstall = true;
+      continue;
+    }
+    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+      inInstall = false;
+      continue;
+    }
+    if (inInstall && /^exact\s*=\s*true\s*$/iu.test(trimmed)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function configOk(pm: PackageManager, ...roots: string[]): boolean {
+  for (const root of roots) {
+    if (pm === "npm" ? npmrcHasSaveExact(root) : bunfigHasInstallExact(root)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pathInsideRoot(repoRoot: string, targetPath: string): boolean {
+  const rel = relative(resolve(repoRoot), resolve(targetPath));
+  return rel.length === 0 || (!rel.startsWith("..") && !rel.includes("../"));
 }
 
 export function checkExactDependencies(
@@ -131,9 +178,9 @@ export function checkExactDependencies(
 }
 
 function repoRootForCli(moduleUrl: string): string {
-  const explicit = (process.env.REPO_ROOT ?? process.argv[2] ?? "").trim();
-  if (explicit.length > 0) {
-    return resolve(explicit);
+  const fromEnv = (process.env.REPO_ROOT ?? "").trim();
+  if (fromEnv.length > 0) {
+    return resolve(fromEnv);
   }
   const moduleRoot = resolve(dirname(fileURLToPath(moduleUrl)), "..", "..");
   const cwd = process.cwd();
@@ -145,7 +192,7 @@ function main(): number {
   const pm = parsePackageManager(process.env.PACKAGE_MANAGER);
   const projectRoot = (process.env.PROJECT_ROOT ?? "").trim();
   const repoRoot = repoRootForCli(import.meta.url);
-  if (projectRoot.length > 0 && !resolve(repoRoot, projectRoot).startsWith(repoRoot)) {
+  if (projectRoot.length > 0 && !pathInsideRoot(repoRoot, resolve(repoRoot, projectRoot))) {
     console.error("::error::PROJECT_ROOT must stay inside the repository.");
     return 1;
   }
