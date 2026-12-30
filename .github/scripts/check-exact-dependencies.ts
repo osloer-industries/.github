@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fleet gate: exact versions in install dependency fields and package-manager save settings.
+ * Fleet gate: exact install pins and package-manager save settings (ADR 0001).
  */
 
 import { execFileSync } from "node:child_process";
@@ -10,343 +10,157 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { parsePackageManager, type PackageManager } from "../actions/package-manager/package-manager.ts";
 
-const GIT_EXECUTABLE = process.env.EXACT_DEPS_GIT_PATH ?? "git";
+const GIT = process.env.EXACT_DEPS_GIT_PATH ?? "git";
+const DEP_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "overrides"] as const;
+const EXACT_SEMVER =
+  /^\d+\.\d+\.\d+(?:-[0-9A-Za-z][-0-9A-Za-z.]*)?(?:\+[0-9A-Za-z][-0-9A-Za-z.]*)?$/u;
+const NON_REGISTRY =
+  /^(?:file:|link:|git\+|git:\/\/|ssh:\/\/|http:|https:|github:|workspace:|catalog:)/u;
 
-const INSTALL_DEP_FIELDS = [
-  "dependencies",
-  "devDependencies",
-  "optionalDependencies",
-  "overrides",
-] as const;
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
-export interface ExactDepsViolation {
-  path: string;
-  message: string;
+/** Exported for unit tests. */
+export function isExactInstallSpecifier(specifier: string): boolean {
+  const raw = specifier.trim();
+  if (raw.length === 0 || raw === "*" || raw.toLowerCase() === "latest") {
+    return false;
+  }
+  if (raw.startsWith("npm:")) {
+    const rest = raw.slice(4);
+    const at = rest.lastIndexOf("@");
+    return at >= 1 && isExactInstallSpecifier(rest.slice(at + 1));
+  }
+  if (NON_REGISTRY.test(raw)) {
+    if (raw.startsWith("workspace:") || raw.startsWith("catalog:")) {
+      const tail = raw.slice(raw.indexOf(":") + 1).trim();
+      return tail.length === 0 || isExactInstallSpecifier(tail);
+    }
+    return true;
+  }
+  if (/^[\^~<>=]/u.test(raw) || raw.includes("||") || raw.includes("*") || /\.x(?:\.|$)/iu.test(raw)) {
+    return false;
+  }
+  return EXACT_SEMVER.test(raw);
 }
 
-function gitLsFiles(repoRoot: string): string[] {
-  const output = execFileSync(GIT_EXECUTABLE, ["ls-files", "-z"], {
+function trackedPackageJsonFiles(repoRoot: string): string[] {
+  const listed = execFileSync(GIT, ["ls-files"], {
     cwd: repoRoot,
     encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
   });
-  return output
-    .split("\0")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
+  return listed
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(
+      (line) => line.length > 0 && basename(line) === "package.json" && !line.includes("node_modules/"),
+    )
+    .map((rel) => join(repoRoot, rel));
 }
 
-export function isUnderNodeModules(relativePath: string): boolean {
-  const normalized = relativePath.replaceAll("\\", "/");
-  return (
-    normalized.includes("/node_modules/") || normalized.startsWith("node_modules/")
-  );
-}
-
-export function listPackageJsonPaths(repoRoot: string, trackedPaths?: readonly string[]): string[] {
-  const paths = trackedPaths ?? gitLsFiles(repoRoot);
-  return paths
-    .filter((entry) => basename(entry) === "package.json")
-    .filter((entry) => !isUnderNodeModules(entry))
-    .map((entry) => join(repoRoot, entry));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseJsonObject(raw: string): Record<string, unknown> | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!isRecord(parsed)) {
-    return null;
-  }
-  return parsed;
-}
-
-function depRecord(value: unknown): Record<string, string> | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  const out: Record<string, string> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry === "string") {
-      out[key] = entry;
-    }
-  }
-  return out;
-}
-
-/** True when the specifier looks like a semver range rather than an exact pin. */
-export function specifierLooksLikeRange(specifier: string): boolean {
-  const value = specifier.trim();
-  if (value.length === 0) {
-    return true;
-  }
-  const lowered = value.toLowerCase();
-  if (lowered === "latest" || lowered === "*") {
-    return true;
-  }
-  if (/^(?:\^|~|>=|<=|>|<)/u.test(value)) {
-    return true;
-  }
-  if (value.includes("||")) {
-    return true;
-  }
-  if (/\s+-\s+/u.test(value)) {
-    return true;
-  }
-  if (value.includes("*")) {
-    return true;
-  }
-  if (/\.x(?:\.|$)/iu.test(value)) {
-    return true;
-  }
-  if (/\bx(?:\.|$)/iu.test(value)) {
-    return true;
-  }
-  return false;
-}
-
-function versionSuffixFromAlias(specifier: string): string {
-  const at = specifier.lastIndexOf("@");
-  if (at <= 0) {
-    return specifier;
-  }
-  const head = specifier.slice(0, at);
-  if (
-    head.startsWith("npm:") ||
-    head.startsWith("file:") ||
-    head.startsWith("link:") ||
-    head.startsWith("workspace:") ||
-    head.startsWith("catalog:") ||
-    head.startsWith("git") ||
-    head.startsWith("http:") ||
-    head.startsWith("https:")
-  ) {
-    return specifier.slice(at + 1);
-  }
-  return specifier;
-}
-
-export function dependencySpecifierHasRange(specifier: string): boolean {
-  const versionPart = versionSuffixFromAlias(specifier).trim();
-  if (
-    versionPart.startsWith("file:") ||
-    versionPart.startsWith("link:") ||
-    versionPart.startsWith("git") ||
-    versionPart.startsWith("http:") ||
-    versionPart.startsWith("https:") ||
-    versionPart.startsWith("github:")
-  ) {
-    return false;
-  }
-  if (versionPart.startsWith("workspace:")) {
-    const ws = versionPart.slice("workspace:".length).trim();
-    if (ws.length === 0) {
-      return false;
-    }
-    return specifierLooksLikeRange(ws);
-  }
-  if (versionPart.startsWith("catalog:")) {
-    const catalog = versionPart.slice("catalog:".length).trim();
-    if (catalog.length === 0) {
-      return false;
-    }
-    return specifierLooksLikeRange(catalog);
-  }
-  return specifierLooksLikeRange(versionPart);
-}
-
-export function readNpmSaveExact(repoRoot: string): boolean {
-  const npmrcPath = join(repoRoot, ".npmrc");
-  if (!existsSync(npmrcPath)) {
-    return false;
-  }
-  const text = readFileSync(npmrcPath, "utf8");
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#") || trimmed.startsWith(";")) {
-      continue;
-    }
-    const match = /^save-exact\s*=\s*true\s*$/iu.exec(trimmed);
-    if (match) {
-      return true;
+function configOk(pm: PackageManager, ...roots: string[]): boolean {
+  for (const root of roots) {
+    if (pm === "npm") {
+      const npmrc = join(root, ".npmrc");
+      if (existsSync(npmrc) && /(?:^|\n)\s*save-exact\s*=\s*true\s*(?:\n|$)/iu.test(readFileSync(npmrc, "utf8"))) {
+        return true;
+      }
+    } else {
+      const bunfig = join(root, "bunfig.toml");
+      if (
+        existsSync(bunfig) &&
+        /\[install\][\s\S]*?\bexact\s*=\s*true\b/iu.test(readFileSync(bunfig, "utf8"))
+      ) {
+        return true;
+      }
     }
   }
   return false;
-}
-
-export function readBunInstallExact(repoRoot: string): boolean {
-  const bunfigPath = join(repoRoot, "bunfig.toml");
-  if (!existsSync(bunfigPath)) {
-    return false;
-  }
-  const text = readFileSync(bunfigPath, "utf8");
-  let inInstall = false;
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0 || trimmed.startsWith("#")) {
-      continue;
-    }
-    const section = /^\[([^\]]+)\]\s*$/u.exec(trimmed);
-    if (section) {
-      inInstall = section[1]?.trim().toLowerCase() === "install";
-      continue;
-    }
-    if (!inInstall) {
-      continue;
-    }
-    const kv = /^exact\s*=\s*true\s*$/iu.exec(trimmed);
-    if (kv) {
-      return true;
-    }
-  }
-  return false;
-}
-
-export interface CheckExactDependenciesOptions {
-  repoRoot: string;
-  packageManager: PackageManager;
-  trackedPaths?: readonly string[];
 }
 
 export function checkExactDependencies(
-  options: CheckExactDependenciesOptions,
-): ExactDepsViolation[] {
-  const repoRoot = resolve(options.repoRoot);
-  const violations: ExactDepsViolation[] = [];
-  const packageJsonPaths = listPackageJsonPaths(repoRoot, options.trackedPaths);
+  repoRoot: string,
+  pm: PackageManager,
+  projectRoot = "",
+): string[] {
+  const root = resolve(repoRoot);
+  const errors: string[] = [];
+  const manifestPaths = trackedPackageJsonFiles(root);
 
-  for (const absolutePath of packageJsonPaths) {
-    const rel = relative(repoRoot, absolutePath).replaceAll("\\", "/");
-    const raw = readFileSync(absolutePath, "utf8");
-    const manifest = parseJsonObject(raw);
-    if (!manifest) {
-      violations.push({
-        path: rel,
-        message: "package.json must be valid JSON object",
-      });
-      continue;
-    }
-    for (const field of INSTALL_DEP_FIELDS) {
-      const block = depRecord(manifest[field]);
-      if (!block) {
+  for (const file of manifestPaths) {
+    const rel = relative(root, file).replaceAll("\\", "/");
+    let manifest: Record<string, unknown>;
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (!isRecord(parsed)) {
+        errors.push(`${rel}: package.json must be a JSON object`);
         continue;
       }
-      for (const [name, specifier] of Object.entries(block)) {
-        if (dependencySpecifierHasRange(specifier)) {
-          violations.push({
-            path: rel,
-            message:
-              `${field}["${name}"] must be an exact version (got ${JSON.stringify(specifier)}); ` +
-              "ranges (^ ~ >= * x …) are not allowed. See docs/adr/0001-exact-dependency-versions.md.",
-          });
+      manifest = parsed;
+    } catch {
+      errors.push(`${rel}: invalid JSON`);
+      continue;
+    }
+    for (const field of DEP_FIELDS) {
+      const block = manifest[field];
+      if (!isRecord(block)) {
+        continue;
+      }
+      for (const [name, value] of Object.entries(block)) {
+        if (typeof value !== "string") {
+          continue;
+        }
+        if (!isExactInstallSpecifier(value)) {
+          errors.push(
+            `${rel}: ${field}.${name} must be an exact version (got ${JSON.stringify(value)})`,
+          );
         }
       }
     }
   }
 
-  if (packageJsonPaths.length > 0) {
-    const configRoot = repoRoot;
-    if (options.packageManager === "npm" && !readNpmSaveExact(configRoot)) {
-      violations.push({
-        path: ".npmrc",
-        message:
-          'npm repos must set save-exact=true in repository root .npmrc (org standard ADR 0001).',
-      });
-    }
-    if (options.packageManager === "bun" && !readBunInstallExact(configRoot)) {
-      violations.push({
-        path: "bunfig.toml",
-        message:
-          "bun repos must set [install] exact = true in repository root bunfig.toml (org standard ADR 0001).",
-      });
+  if (manifestPaths.length > 0) {
+    const alt = projectRoot.trim().length > 0 ? resolve(root, projectRoot) : null;
+    const configLabel = pm === "npm" ? ".npmrc (save-exact=true)" : "bunfig.toml ([install] exact = true)";
+    if (!configOk(pm, root, ...(alt ? [alt] : []))) {
+      errors.push(`missing ${configLabel} at repository root (see docs/adr/0001-exact-dependency-versions.md)`);
     }
   }
 
-  return violations;
+  return errors;
 }
 
-export function formatExactDepsViolations(violations: readonly ExactDepsViolation[]): string {
-  return violations
-    .map((entry) => `${entry.path}: ${entry.message}`)
-    .join("\n");
-}
-
-export function assertExactDependencies(options: CheckExactDependenciesOptions): void {
-  const violations = checkExactDependencies(options);
-  if (violations.length === 0) {
-    return;
-  }
-  const detail = formatExactDepsViolations(violations);
-  throw new Error(`Exact dependency version gate failed:\n${detail}`);
-}
-
-export function resolveCheckRepoRoot(moduleUrl: string, cwd: string): string {
-  const fromEnv = (process.env.REPO_ROOT ?? "").trim();
-  if (fromEnv.length > 0) {
-    return resolve(fromEnv);
-  }
-  const fromArgv = process.argv[2]?.trim();
-  if (fromArgv && fromArgv.length > 0) {
-    return resolve(fromArgv);
+function repoRootForCli(moduleUrl: string): string {
+  const explicit = (process.env.REPO_ROOT ?? process.argv[2] ?? "").trim();
+  if (explicit.length > 0) {
+    return resolve(explicit);
   }
   const moduleRoot = resolve(dirname(fileURLToPath(moduleUrl)), "..", "..");
-  const vendoredRoot = basename(moduleRoot);
-  if (vendoredRoot === "reusables-pm" || vendoredRoot === "reusables") {
-    return resolve(cwd);
-  }
-  return moduleRoot;
+  const cwd = process.cwd();
+  const vendored = basename(moduleRoot);
+  return vendored === "reusables-pm" || vendored === "reusables" ? resolve(cwd) : moduleRoot;
 }
 
-export function runExactDependenciesCliEntry(moduleUrl: string): number {
-  const repoRoot = resolveCheckRepoRoot(moduleUrl, process.cwd());
+function main(): number {
   const pm = parsePackageManager(process.env.PACKAGE_MANAGER);
-  const projectRootRaw = (process.env.PROJECT_ROOT ?? "").trim();
-
-  if (projectRootRaw.length > 0) {
-    const scanRoot = resolve(repoRoot, projectRootRaw);
-    if (!scanRoot.startsWith(repoRoot)) {
-      console.error("::error::PROJECT_ROOT must stay inside the repository.");
-      return 1;
-    }
-  }
-
-  try {
-    assertExactDependencies({
-      repoRoot,
-      packageManager: pm,
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    for (const line of message.split("\n")) {
-      if (line.trim().length > 0) {
-        console.error(`::error::${line}`);
-      }
-    }
+  const projectRoot = (process.env.PROJECT_ROOT ?? "").trim();
+  const repoRoot = repoRootForCli(import.meta.url);
+  if (projectRoot.length > 0 && !resolve(repoRoot, projectRoot).startsWith(repoRoot)) {
+    console.error("::error::PROJECT_ROOT must stay inside the repository.");
     return 1;
   }
 
-  const scope =
-    projectRootRaw.length > 0
-      ? `project-root ${projectRootRaw}`
-      : `repo ${relative(process.cwd(), repoRoot) || "."}`;
-  process.stdout.write(`Exact dependency versions OK (${pm}, ${scope}).\n`);
+  const errors = checkExactDependencies(repoRoot, pm, projectRoot);
+  if (errors.length > 0) {
+    for (const line of errors) {
+      console.error(`::error::${line}`);
+    }
+    return 1;
+  }
+  process.stdout.write(`Exact dependency versions OK (${pm}).\n`);
   return 0;
 }
 
-export function isDirectExecution(moduleUrl: string, argvEntry: string | undefined): boolean {
-  if (argvEntry === undefined) {
-    return false;
-  }
-  return moduleUrl === pathToFileURL(resolve(argvEntry)).href;
-}
-
-if (isDirectExecution(import.meta.url, process.argv[1])) {
-  process.exit(runExactDependenciesCliEntry(import.meta.url));
+if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? "")).href) {
+  process.exit(main());
 }
