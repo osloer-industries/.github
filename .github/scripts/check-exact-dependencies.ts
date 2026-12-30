@@ -125,56 +125,62 @@ function pathInsideRoot(repoRoot: string, targetPath: string): boolean {
   return rel.length === 0 || (!rel.startsWith("..") && !rel.includes("../"));
 }
 
+function dependencyFieldErrors(rel: string, manifest: Record<string, unknown>): string[] {
+  const errors: string[] = [];
+  for (const field of DEP_FIELDS) {
+    const block = manifest[field];
+    if (!isRecord(block)) {
+      continue;
+    }
+    for (const [name, value] of Object.entries(block)) {
+      if (typeof value !== "string" || isExactInstallSpecifier(value)) {
+        continue;
+      }
+      errors.push(`${rel}: ${field}.${name} must be an exact version (got ${JSON.stringify(value)})`);
+    }
+  }
+  return errors;
+}
+
+function packageJsonErrors(root: string, file: string): string[] {
+  const rel = relative(root, file).replaceAll("\\", "/");
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!isRecord(parsed)) {
+      return [`${rel}: package.json must be a JSON object`];
+    }
+    return dependencyFieldErrors(rel, parsed);
+  } catch {
+    return [`${rel}: invalid JSON`];
+  }
+}
+
+function configErrors(
+  root: string,
+  pm: PackageManager,
+  projectRoot: string,
+  hasManifests: boolean,
+): string[] {
+  if (!hasManifests) {
+    return [];
+  }
+  const alt = projectRoot.trim().length > 0 ? resolve(root, projectRoot) : null;
+  const configLabel = pm === "npm" ? ".npmrc (save-exact=true)" : "bunfig.toml ([install] exact = true)";
+  if (configOk(pm, root, ...(alt ? [alt] : []))) {
+    return [];
+  }
+  return [`missing ${configLabel} at repository root (see docs/adr/0001-exact-dependency-versions.md)`];
+}
+
 export function checkExactDependencies(
   repoRoot: string,
   pm: PackageManager,
   projectRoot = "",
 ): string[] {
   const root = resolve(repoRoot);
-  const errors: string[] = [];
   const manifestPaths = trackedPackageJsonFiles(root);
-
-  for (const file of manifestPaths) {
-    const rel = relative(root, file).replaceAll("\\", "/");
-    let manifest: Record<string, unknown>;
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-      if (!isRecord(parsed)) {
-        errors.push(`${rel}: package.json must be a JSON object`);
-        continue;
-      }
-      manifest = parsed;
-    } catch {
-      errors.push(`${rel}: invalid JSON`);
-      continue;
-    }
-    for (const field of DEP_FIELDS) {
-      const block = manifest[field];
-      if (!isRecord(block)) {
-        continue;
-      }
-      for (const [name, value] of Object.entries(block)) {
-        if (typeof value !== "string") {
-          continue;
-        }
-        if (!isExactInstallSpecifier(value)) {
-          errors.push(
-            `${rel}: ${field}.${name} must be an exact version (got ${JSON.stringify(value)})`,
-          );
-        }
-      }
-    }
-  }
-
-  if (manifestPaths.length > 0) {
-    const alt = projectRoot.trim().length > 0 ? resolve(root, projectRoot) : null;
-    const configLabel = pm === "npm" ? ".npmrc (save-exact=true)" : "bunfig.toml ([install] exact = true)";
-    if (!configOk(pm, root, ...(alt ? [alt] : []))) {
-      errors.push(`missing ${configLabel} at repository root (see docs/adr/0001-exact-dependency-versions.md)`);
-    }
-  }
-
-  return errors;
+  const errors = manifestPaths.flatMap((file) => packageJsonErrors(root, file));
+  return [...errors, ...configErrors(root, pm, projectRoot, manifestPaths.length > 0)];
 }
 
 function repoRootForCli(moduleUrl: string): string {
