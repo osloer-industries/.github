@@ -25,14 +25,13 @@ const ci = readRequiredFile(CI_WORKFLOW);
 const script = readRequiredFile(GATE_SCRIPT);
 
 const reusableNeedles: [string, string][] = [
-  ["job.workflow_sha", "must checkout gate script at job.workflow_sha"],
+  ["uses: ./.github/actions/ci-passed-gate", "must run the ci-passed-gate composite (no sparse script checkout)"],
   ["needs-json", "must accept needs-json input"],
-  ["GITHUB_EVENT_NAME", "must pass GITHUB_EVENT_NAME into the gate step"],
+  ["github-event-name", "must pass github.event_name into the composite"],
   ["sonar-zero-issues-job", "must accept sonar-zero-issues-job input for Sonar zero-issues caller job id"],
   ["ci-paths-scope-job", "must accept ci-paths-scope-job input for docs-only CI scope"],
   ["codeql-job", "must accept codeql-job input for off-PR CodeQL skip tolerance"],
   ["workflow-security-job", "must accept workflow-security-job input for conditional skip tolerance"],
-  ["SONAR_ZERO_ISSUES_JOB", "must pass sonar-zero-issues-job into SONAR_ZERO_ISSUES_JOB"],
 ];
 
 for (const [needle, message] of reusableNeedles) {
@@ -79,9 +78,9 @@ if (!ciPassedJobUsesAlways(ci)) {
 const hasReusableCiPassed =
   ci.includes("uses: osloer-industries/.github/.github/workflows/ci-passed.yml@") ||
   ci.includes("uses: ./.github/workflows/ci-passed.yml");
-const hasCompositeCiPassed = ci.includes(
-  "uses: osloer-industries/.github/.github/actions/ci-passed-gate@",
-);
+const hasCompositeCiPassed =
+  ci.includes("uses: osloer-industries/.github/.github/actions/ci-passed-gate@") ||
+  ci.includes("uses: ./.github/actions/ci-passed-gate");
 const hasInlineCiPassed = ci.includes("node .github/scripts/ci-passed-gate.ts");
 if (!hasReusableCiPassed && !hasInlineCiPassed && !hasCompositeCiPassed) {
   fail(
@@ -90,12 +89,23 @@ if (!hasReusableCiPassed && !hasInlineCiPassed && !hasCompositeCiPassed) {
   );
 }
 
-if (!ci.includes("NEEDS_JSON: ${{ toJSON(needs) }}")) {
-  fail(CI_WORKFLOW, "ci-passed must pass toJSON(needs) into NEEDS_JSON");
+const passesNeedsJson =
+  ci.includes("NEEDS_JSON: ${{ toJSON(needs) }}") ||
+  ci.includes("needs-json: ${{ toJSON(needs) }}");
+if (!passesNeedsJson) {
+  fail(CI_WORKFLOW, "ci-passed must pass toJSON(needs) into needs-json or NEEDS_JSON");
 }
 
 if (hasInlineCiPassed && !ci.includes("GITHUB_EVENT_NAME: ${{ github.event_name }}")) {
   fail(CI_WORKFLOW, "inlined ci-passed must pass GITHUB_EVENT_NAME into the gate step");
+}
+
+if (
+  hasCompositeCiPassed &&
+  !ci.includes("github-event-name: ${{ github.event_name }}") &&
+  !ci.includes('github-event-name: "${{ github.event_name }}"')
+) {
+  fail(CI_WORKFLOW, "ci-passed composite must pass github-event-name from github.event_name");
 }
 
 function listCiJobIds(ciYaml: string): string[] {
