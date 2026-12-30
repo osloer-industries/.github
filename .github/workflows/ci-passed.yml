@@ -43,11 +43,23 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: $/.github/actions/ci-passed-gate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          needs-json: ${{ inputs.needs-json }}
-          github-event-name: ${{ github.event_name }}
-          sonar-zero-issues-job: ${{ inputs.sonar-zero-issues-job }}
-          codeql-job: ${{ inputs.codeql-job }}
-          workflow-security-job: ${{ inputs.workflow-security-job }}
-          ci-paths-scope-job: ${{ inputs.ci-paths-scope-job }}
+          repository: osloer-industries/.github
+          ref: ${{ job.workflow_sha }}
+          path: reusables
+          sparse-checkout: .github/scripts/ci-passed-gate.ts
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Require every upstream job to succeed
+        env:
+          NEEDS_JSON: ${{ inputs.needs-json }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          SONAR_ZERO_ISSUES_JOB: ${{ inputs.sonar-zero-issues-job }}
+          CODEQL_JOB: ${{ inputs.codeql-job }}
+          WORKFLOW_SECURITY_JOB: ${{ inputs.workflow-security-job }}
+          CI_PATHS_SCOPE_JOB: ${{ inputs.ci-paths-scope-job }}
+        run: node reusables/.github/scripts/ci-passed-gate.ts

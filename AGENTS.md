@@ -99,7 +99,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 - Canonical script: `.github/scripts/ci-passed-gate.ts`.
 - Preferred caller: composite action `.github/actions/ci-passed-gate` (one job, no nested `workflow_call`).
-- Legacy caller: `.github/workflows/ci-passed.yml` (`workflow_call`; composite inside by default).
+- Legacy caller: `.github/workflows/ci-passed.yml` (`workflow_call`; sparse-checkout gate script at
+  `job.workflow_sha`). Prefer the composite on an inline job when actionlint allows the pin.
 - Stable required check name: **`ci-passed`** (override with `job-name` input on the reusable workflow).
 - Caller job must use `if: always()` and pass `needs-json: ${{ toJSON(needs) }}` listing **every** upstream CI job.
 - **Docs-only PRs:** start CI with `.github/workflows/ci-paths-scope.yml`; gate other jobs with

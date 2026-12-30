@@ -737,9 +737,10 @@ jobs:
           github-event-name: ${{ github.event_name }}
 ```
 
-This repository’s [`ci.yml`](.github/workflows/ci.yml) ends with a `ci-passed` job that runs the **composite**
-`$/.github/actions/ci-passed-gate` when calling the composite from this repository; consumers pin
-`osloer-industries/.github/.github/actions/ci-passed-gate@REUSABLES_SHA`. [`workflow-security.yml`](.github/workflows/workflow-security.yml) still lists
+This repository’s [`ci.yml`](.github/workflows/ci.yml) ends with an **inlined** `ci-passed` job (same
+`ci-passed-gate.ts` logic) because same-repo `uses: ./…` fails zizmor and `$/…` fails actionlint here.
+Consumers should call **`osloer-industries/.github/.github/actions/ci-passed-gate@REUSABLES_SHA`** on an inline
+`ci-passed` job when they want to avoid the legacy `ci-passed.yml` `workflow_call` minute. [`workflow-security.yml`](.github/workflows/workflow-security.yml) still lists
 `pull_request` / `push` here so the gate runs on every change to this repository without a same-repo `workflow_call`.
 [`pr-title.yml`](.github/workflows/pr-title.yml) omits `synchronize` and sets `concurrency` like other thin callers.
 

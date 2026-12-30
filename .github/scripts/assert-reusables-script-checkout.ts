@@ -8,6 +8,7 @@ const WORKFLOWS = [
   ".github/workflows/sonarcloud-zero-issues.yml",
   ".github/workflows/mutation-changed.yml",
   ".github/workflows/auto-merge.yml",
+  ".github/workflows/ci-passed.yml",
   ".github/workflows/agents-md-lint.yml",
   ".github/workflows/adr-lint.yml",
   ".github/workflows/agent-files-guard.yml",
