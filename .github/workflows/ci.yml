@@ -157,6 +157,8 @@ jobs:
           node-version: "24"
       - name: Run package manager unit tests
         run: node --test .github/scripts/test-package-manager.test.ts
+      - name: Run exact dependency version unit tests
+        run: node --experimental-strip-types --test .github/scripts/test-check-exact-dependencies.test.ts
       - name: Reject invalid package-manager values
         run: |
           set -euo pipefail
@@ -201,9 +203,22 @@ jobs:
           repository: osloer-industries/.github
           ref: ${{ github.sha }}
           path: reusables-pm
-          sparse-checkout: .github/actions/package-manager/package-manager.ts
+          sparse-checkout: |
+            .github/actions/package-manager/package-manager.ts
+            .github/scripts/check-exact-dependencies.ts
           sparse-checkout-cone-mode: true
           persist-credentials: false
+      - name: Exact dependency versions
+        env:
+          PACKAGE_MANAGER: ${{ matrix.package-manager }}
+          PROJECT_ROOT: ${{ matrix.fixture }}
+        run: |
+          set -euo pipefail
+          runner="node"
+          if [ "$PACKAGE_MANAGER" = "bun" ]; then
+            runner="bun"
+          fi
+          "$runner" reusables-pm/.github/scripts/check-exact-dependencies.ts
       - name: Install dependencies
         env:
           PACKAGE_MANAGER: ${{ matrix.package-manager }}
@@ -276,9 +291,22 @@ jobs:
           repository: osloer-industries/.github
           ref: ${{ github.sha }}
           path: reusables-pm
-          sparse-checkout: .github/actions/package-manager/package-manager.ts
+          sparse-checkout: |
+            .github/actions/package-manager/package-manager.ts
+            .github/scripts/check-exact-dependencies.ts
           sparse-checkout-cone-mode: true
           persist-credentials: false
+      - name: Exact dependency versions
+        env:
+          PACKAGE_MANAGER: ${{ matrix.package-manager }}
+          PROJECT_ROOT: ${{ matrix.fixture }}
+        run: |
+          set -euo pipefail
+          runner="node"
+          if [ "$PACKAGE_MANAGER" = "bun" ]; then
+            runner="bun"
+          fi
+          "$runner" reusables-pm/.github/scripts/check-exact-dependencies.ts
       - name: Install dependencies
         env:
           PACKAGE_MANAGER: ${{ matrix.package-manager }}
