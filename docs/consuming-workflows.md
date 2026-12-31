@@ -160,6 +160,14 @@ jobs:
 
 Omit `package-manager` (or set `npm`) to keep existing npm behavior unchanged.
 
+**Exact dependency versions (ADR 0001):** After you bump `node-npm-quality.yml`, the **Quality** job runs
+[check-exact-dependencies.ts](../.github/scripts/check-exact-dependencies.ts) before install. Every tracked
+`package.json` must pin exact versions in `dependencies`, `devDependencies`, `optionalDependencies`, and
+`overrides` (no ranges). Add repository root `.npmrc` with `save-exact=true` when using npm, or
+`bunfig.toml` with `[install] exact = true` when using bun. When adopting, copy versions from the existing
+lockfile so behaviour stays the same. `engines`, `devEngines`, and `peerDependencies` may keep compatibility
+ranges.
+
 This repository's [`ci.yml`](.github/workflows/ci.yml) exercise **npm and bun** via mirrored steps aligned with `node-npm-quality.yml` and `node-setup-smoke.yml` on `test-fixtures/package-manager-smoke/{npm,bun}` (`github.sha` substitutes for `job.workflow_sha` when testing the current commit). Same-repo `workflow_call` with `uses: ./…` fails zizmor `self-repository`; `${{ github.sha }}` in `uses:` fails actionlint — so **Sonar zero open issues** is an **inlined** job in `ci.yml`, and **auto-merge** is triggered directly on the reusable workflow via `schedule` / `workflow_dispatch` (no thin caller).
 
 ## Caller examples

@@ -2,7 +2,7 @@
 
 Shared reusable GitHub Actions workflows and TypeScript CI gates for the org.
 
-<!-- org-agent-workflow:start v0.1.5 -->
+<!-- org-agent-workflow:start v0.1.6 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -19,6 +19,13 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   necessary for performance or because a required library exists only there, and justify the
   exception in the PR. Never Python for repo scripts.
 - `AGENTS.md` is the only agent instruction file; never add `CLAUDE.md` or tool-specific rule files.
+- **Exact dependency versions:** Use exact pins in `dependencies`, `devDependencies`,
+  `optionalDependencies`, and `overrides` (no `^`, `~`, `>=`, `*`, `x`, or other ranges).
+  `engines`, `devEngines`, and `peerDependencies` may use ranges (compatibility constraints, not
+  installs). npm repos set `save-exact=true` in `.npmrc`; bun repos set `[install] exact = true` in
+  `bunfig.toml`. CI installs with a frozen lockfile only (`npm ci` / `bun install --frozen-lockfile`).
+  When converting a repo, take versions from the current lockfile so behaviour does not change.
+  Dependabot cooldown and grouping stay as they are.
 
 ### CI and workflows
 
@@ -85,6 +92,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   config; exercised via `.github/package.json` `npm run check`).
 - Unit tests use **`node --test`** on Node 24; use **`--experimental-strip-types`** only where already used in this
   repository.
+- **Exact dependency versions (ADR 0001):** `.github/scripts/check-exact-dependencies.ts` in `node-npm-quality.yml`;
+  unit tests in `Package manager unit tests`.
 - Do not edit org rulesets, repository settings, or consumer repos from this repository unless explicitly asked.
 
 ## SonarCloud zero open issues
