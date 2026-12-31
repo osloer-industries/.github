@@ -45,6 +45,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
   and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
   see the repository `AGENTS.md` for repo-specific verification steps.
+- Open pull requests as **drafts**. Mark them ready for review only when CI is green and there are no conflicts with
+  `main` (CodeQL and other heavy gates skip draft PRs; `ready_for_review` re-runs CI).
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
@@ -71,9 +73,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ## Reusable workflow maintenance (this repository)
 
-- Like `workflow-security.yml`, `agents-md-lint.yml`, `adr-lint.yml` and `agent-files-guard.yml` also list
-  `pull_request` / `push` to `main` so this repository exercises the reusables without a same-repo `uses: ./…`
-  caller in `ci.yml`.
+- `workflow-security.yml`, `agents-md-lint.yml`, `adr-lint.yml`, and `agent-files-guard.yml` also list
+  `pull_request` / `push` to `main` so this repo exercises reusables without a same-repo `ci.yml` caller.
 - Cross-repo reusable workflows **inline** large TypeScript gates only where checkout is unsafe
   (`.github/scripts/zizmor-thresholds-inline.ts` in `workflow-security.yml`).
 - Workflows that sparse-checkout org scripts (`sonarcloud-zero-issues.yml`, `mutation-changed.yml`, `ci-passed.yml`,
@@ -115,13 +116,10 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - **Docs-only PRs:** start CI with `.github/workflows/ci-paths-scope.yml`; gate other jobs with
   `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. When `run-full-ci` is `false`, skipped heavy jobs still
   pass **`ci-passed`**.
-- **CodeQL on PRs:** `ci-paths-scope` sets `run-codeql` `false` on **draft** `pull_request` events and `true` on ready
-  (non-draft) PRs when `run-full-ci` is `true`; `push` / `schedule` / `merge_group` still run CodeQL when full CI runs.
-  Gate with `needs.ci-paths-scope.outputs.run-codeql == 'true'`. Callers' `pull_request` triggers must include
-  `ready_for_review` so marking a PR ready re-runs CI. `ci-passed-gate` allows `codeql` **skipped** on `pull_request`
-  only when `run-codeql` is `false` (draft PRs).
-- **Draft PRs (agents):** open pull requests as **drafts**; mark them ready for review only when CI is green and there
-  are no conflicts with `main`.
+- **CodeQL on PRs:** `ci-paths-scope` sets `run-codeql` `false` on draft `pull_request` events and `true` on ready PRs
+  when `run-full-ci` is `true`; `push` / `schedule` / `merge_group` still run when full CI runs. Gate with
+  `needs.ci-paths-scope.outputs.run-codeql == 'true'`. `ci-passed-gate` allows `codeql` **skipped** on `pull_request`
+  only when `run-codeql` is `false`.
 - **Workflow security:** run only when `workflows-changed` is `true` (or on `push` when desired); gate tolerates
   **skipped** `workflow-security`.
 - **Sonar zero-open:** list the PR-only caller in `ci-passed` `needs:` with `if: github.event_name == 'pull_request'`.
@@ -218,5 +216,4 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ## Docs
 
-- README: workflow index.
-- `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.
+- README: workflow index; `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.
