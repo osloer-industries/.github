@@ -10,8 +10,10 @@ const WORKFLOWS = [
   ".github/workflows/auto-merge.yml",
   ".github/workflows/ci-passed.yml",
   ".github/workflows/agents-md-lint.yml",
+  ".github/workflows/adr-lint.yml",
   ".github/workflows/agent-files-guard.yml",
   ".github/workflows/codeql-javascript-typescript.yml",
+  ".github/workflows/pr-why-section.yml",
 ] as const;
 
 for (const workflowPath of WORKFLOWS) {

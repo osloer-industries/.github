@@ -10,6 +10,7 @@ export const ALLOWED_NEEDS_RESULTS = new Set(["success"]);
 
 /** Default caller `needs` job id for SonarCloud zero-open-issues (override via SONAR_ZERO_ISSUES_JOB). */
 export const DEFAULT_SONAR_ZERO_ISSUES_JOB_ID = "sonar-zero-open-issues";
+export const DEFAULT_PR_WHY_SECTION_JOB_ID = "pr-why-section";
 export const DEFAULT_SONAR_ANALYZE_JOB_ID = "sonar-analyze";
 export const DEFAULT_CODEQL_JOB_ID = "codeql";
 export const DEFAULT_WORKFLOW_SECURITY_JOB_ID = "workflow-security";
@@ -117,18 +118,33 @@ export function isWorkflowOnlyCiScope(needs: NeedsMap, ciPathsScopeJobId: string
   );
 }
 
-function skippedAllowedForSonarJob(
+function skippedAllowedWhenOffPullRequest(
   jobId: string,
   eventName: string | undefined,
-  sonarZeroIssuesJobId: string,
+  expectedJobId: string,
 ): boolean {
-  if (jobId !== sonarZeroIssuesJobId) {
+  if (jobId !== expectedJobId) {
     return false;
   }
   if (eventName === "pull_request") {
     return false;
   }
   return eventName !== undefined && eventName.length > 0;
+}
+
+function skippedAllowedForSonarJob(
+  jobId: string,
+  eventName: string | undefined,
+  sonarZeroIssuesJobId: string,
+): boolean {
+  return skippedAllowedWhenOffPullRequest(jobId, eventName, sonarZeroIssuesJobId);
+}
+
+function skippedAllowedForPrWhySectionJob(
+  jobId: string,
+  eventName: string | undefined,
+): boolean {
+  return skippedAllowedWhenOffPullRequest(jobId, eventName, DEFAULT_PR_WHY_SECTION_JOB_ID);
 }
 
 function skippedAllowedForSonarAnalyzeOnMergeGroup(
@@ -236,6 +252,7 @@ function skippedResultAllowed(context: SkippedResultContext): boolean {
   const { jobId, needs, eventName, jobIds } = context;
   return (
     skippedAllowedForSonarJob(jobId, eventName, jobIds.sonarZeroIssuesJobId) ||
+    skippedAllowedForPrWhySectionJob(jobId, eventName) ||
     skippedAllowedForSonarAnalyzeOnMergeGroup(jobId, eventName) ||
     skippedAllowedForCodeqlJob(jobId, eventName, jobIds.codeqlJobId, needs, jobIds.ciPathsScopeJobId) ||
     skippedAllowedForWorkflowSecurityJob(jobId, jobIds.workflowSecurityJobId) ||

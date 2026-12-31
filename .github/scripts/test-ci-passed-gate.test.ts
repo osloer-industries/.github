@@ -31,6 +31,21 @@ void test("allows sonar-analyze skipped only on merge_group", () => {
   assert.deepEqual(findNeedsFailures(needs, "schedule"), ["sonar-analyze: skipped"]);
 });
 
+void test("allows pr-why-section skipped on push", () => {
+  const needs = {
+    "pr-why-section": { result: "skipped" },
+    ok: { result: "success" },
+  };
+  assert.deepEqual(findNeedsFailures(needs, "push"), []);
+});
+
+void test("rejects pr-why-section skipped on pull_request", () => {
+  assert.deepEqual(
+    findNeedsFailures({ "pr-why-section": { result: "skipped" } }, "pull_request"),
+    ["pr-why-section: skipped"],
+  );
+});
+
 void test("allows sonar-zero-open-issues skipped on push", () => {
   const needs = {
     "sonar-zero-open-issues": { result: "skipped" },

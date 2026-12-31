@@ -9,6 +9,7 @@ Reference contract: [typescript-node-template](https://github.com/osloer-industr
 | File | Purpose |
 | --- | --- |
 | [semantic-pull-request.yml](.github/workflows/semantic-pull-request.yml) | Conventional Commit pull request titles |
+| [pr-why-section.yml](.github/workflows/pr-why-section.yml) | Require a non-empty `## Why` at the top of the pull request description |
 | [codeql-javascript-typescript.yml](.github/workflows/codeql-javascript-typescript.yml) | CodeQL for JS/TS (optional SARIF artifact mode without Code Scanning upload) |
 | [dependency-review.yml](.github/workflows/dependency-review.yml) | Pull request dependency review (`mode: auto` — GitHub on public repos, OSV-Scanner PR on private) |
 | [release-please.yml](.github/workflows/release-please.yml) | Release Please (reusable) |
@@ -23,6 +24,7 @@ Reference contract: [typescript-node-template](https://github.com/osloer-industr
 | [ci-paths-scope.yml](.github/workflows/ci-paths-scope.yml) | Paths scope (`run-full-ci`, `workflows-changed`, `product-code-changed`, `run-codeql`) |
 | [agent-files-guard.yml](.github/workflows/agent-files-guard.yml) | Reject tracked agent session state and per-tool files (ADR 0010; allows `**/.agents/skills/**`) |
 | [agents-md-lint.yml](.github/workflows/agents-md-lint.yml) | AGENTS.md markdownlint and fleet desloppify gate |
+| [adr-lint.yml](.github/workflows/adr-lint.yml) | Validate numbered ADRs under `docs/adr/` (frontmatter, sections, changelog) |
 
 ### CodeQL SARIF security gate (artifact mode)
 

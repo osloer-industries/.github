@@ -2,7 +2,7 @@
 
 Shared reusable GitHub Actions workflows and TypeScript CI gates for the org.
 
-<!-- org-agent-workflow:start v0.1.5 -->
+<!-- org-agent-workflow:start v0.1.7 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -19,6 +19,13 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
   necessary for performance or because a required library exists only there, and justify the
   exception in the PR. Never Python for repo scripts.
 - `AGENTS.md` is the only agent instruction file; never add `CLAUDE.md` or tool-specific rule files.
+- **Exact dependency versions:** Use exact pins in `dependencies`, `devDependencies`,
+  `optionalDependencies`, and `overrides` (no `^`, `~`, `>=`, `*`, `x`, or other ranges).
+  `engines`, `devEngines`, and `peerDependencies` may use ranges (compatibility constraints, not
+  installs). npm repos set `save-exact=true` in `.npmrc`; bun repos set `[install] exact = true` in
+  `bunfig.toml`. CI installs with a frozen lockfile only (`npm ci` / `bun install --frozen-lockfile`).
+  When converting a repo, take versions from the current lockfile so behaviour does not change.
+  Dependabot cooldown and grouping stay as they are.
 
 ### CI and workflows
 
@@ -35,23 +42,20 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 
 ### Issues, labels, assignment and status
 
-- An open issue carries one status label: `status:ready` (free to claim), `status:blocked` (waiting on another
-  issue, recorded as a "blocked by" link) or `status:needs-decision` (waiting on the owner). `owner-task` marks work
-  only the owner can do. Agents may draft and comment on it, nothing more.
-- Before you start, check that the issue is `status:ready`, has no assignee, no `claim:` comment from the last
-  48 hours and no open PR.
-- Claim before you change code: assign the account you work as and comment `claim: <agent and session>`. Several agents
-  share one account, so the comment says which agent holds the issue. One claimant per issue.
-- A claim with no activity for 48 hours and no open PR has lapsed. Comment that you are taking over, then claim.
-- When you open the PR, put `Closes #<issue>` in its body and remove `status:ready`. The merge closes the issue.
-- If you stop early, comment what is left, remove your assignment and restore the right status label.
-- When an issue closes, move issues it was blocking to `status:ready` once all their blockers are closed.
-- If the task has no issue, say so in the PR. If the repo lacks these labels, claim by assignment and comment, and tell
-  the owner. Do not create or rename labels without approval.
-- An epic may add rules (branch names, PR size). They do not replace these.
+- Status is one label per open issue: `status:ready` (free), `status:blocked` (add a "blocked by" link) or
+  `status:needs-decision` (owner). On `owner-task` issues agents only draft and comment.
+- Claim only a ready issue with no assignee, open PR or `claim:` comment under 48 hours old: assign your account and
+  comment `claim: <agent and session>`, since agents share accounts. One claimant per issue.
+- A claim idle for 48 hours with no open PR has lapsed; say you are taking over, then claim.
+- In the PR, write `Closes #<issue>` and remove `status:ready`. If you stop early, comment what is left and unassign.
+- After closing an issue, mark those it unblocked `status:ready`. Epics may add rules, not replace these.
+- No issue: say so in the PR. No status labels: claim anyway and tell the owner; do not create labels without approval.
 
 ### Pull requests
 
+- Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
+  and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
+  see the repository `AGENTS.md` for repo-specific verification steps.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
@@ -62,16 +66,30 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
   decision or ambiguity needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
 
+### Architecture Decision Records (ADRs)
+
+- Numbered ADRs live under `docs/adr/` (four-digit prefix filenames) and follow `docs/adr/TEMPLATE.md`.
+- Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
+  `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
+  `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
+  with `updated` on or after `created`), and a non-empty `changelog` list of `{ date: YYYY-MM-DD, summary }` entries
+  with real calendar dates.
+- Whenever you edit an existing numbered ADR, bump `updated` and append a `changelog` entry.
+- Keep `docs/adr/.markdownlint.json` disabling `MD025` (YAML `title` plus H1 false positive) while respecting repo
+  `MD013` line-length limits elsewhere.
+
 <!-- org-agent-workflow:end -->
 
 ## Reusable workflow maintenance (this repository)
 
-- Like `workflow-security.yml`, `agents-md-lint.yml` and `agent-files-guard.yml` also list `pull_request` / `push` to
-  `main` so this repository exercises the reusables without a same-repo `uses: ./…` caller in `ci.yml`.
+- Like `workflow-security.yml`, `agents-md-lint.yml`, `adr-lint.yml` and `agent-files-guard.yml` also list
+  `pull_request` / `push` to `main` so this repository exercises the reusables without a same-repo `uses: ./…`
+  caller in `ci.yml`.
 - Cross-repo reusable workflows **inline** large TypeScript gates only where checkout is unsafe
   (`.github/scripts/zizmor-thresholds-inline.ts` in `workflow-security.yml`).
 - Workflows that sparse-checkout org scripts (`sonarcloud-zero-issues.yml`, `mutation-changed.yml`, `ci-passed.yml`,
-  `auto-merge.yml`, `agents-md-lint.yml`, `agent-files-guard.yml`, `codeql-javascript-typescript.yml`) must checkout at
+  `auto-merge.yml`, `agents-md-lint.yml`, `adr-lint.yml`, `agent-files-guard.yml`,
+  `codeql-javascript-typescript.yml`) must checkout at
   **`${{ job.workflow_sha }}`** (the commit in the caller’s `uses:` pin; not `github.workflow_sha`, which is the caller
   workflow).
 - CI enforces via `.github/scripts/assert-reusables-script-checkout.ts`; optional manual smoke via
@@ -85,6 +103,8 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
   config; exercised via `.github/package.json` `npm run check`).
 - Unit tests use **`node --test`** on Node 24; use **`--experimental-strip-types`** only where already used in this
   repository.
+- **Exact dependency versions (ADR 0001):** `.github/scripts/check-exact-dependencies.ts` in `node-npm-quality.yml`;
+  unit tests in `Package manager unit tests`.
 - Do not edit org rulesets, repository settings, or consumer repos from this repository unless explicitly asked.
 
 ## SonarCloud zero open issues
@@ -93,7 +113,6 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 - Canonical script: `.github/scripts/sonarcloud-zero-issues.ts`.
 - Stable job check name: **`SonarCloud zero open issues`**. Callers must list this job in **`ci-passed` `needs:`**; org
   rulesets require only **`ci-passed`**, not this job separately.
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`SonarCloud zero issues unit tests`).
 
 ## ci-passed aggregate gate
 
@@ -119,7 +138,6 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 - Workflow: `.github/workflows/auto-merge.yml` (`workflow_call`).
 - Canonical script: `.github/scripts/auto-merge.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`Auto-merge`**.
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Auto-merge unit tests`).
 - Uses `gh pr merge --auto` only (never direct merge). Trusted triggers are `schedule` / `workflow_dispatch` / `workflow_call`
   on refs allowed into `osloer-reviewer` — never `pull_request`, `pull_request_review`, `repository_dispatch`,
   `pull_request_target`, or `workflow_run`.
@@ -133,15 +151,9 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 
 ## Dependency review (GHAS-free OSV on private)
 
-- Workflow: `.github/workflows/dependency-review.yml` (`workflow_call`).
-- Private / `mode: osv` delegates to Google **osv-scanner-reusable-pr** (pin + `# v2.x.y` in
-  `.github/workflows/dependency-review.yml`; nested `upload-sarif: false`, `fail-on-vuln: false`; gate job enforces
-  with **osv-reporter-action** and uploads **`osv-sarif-${{ github.run_id }}`**).
-- Required check name: **`Review dependency changes`** only. Nested job display name **`OSV PR scan (private repos only)`**
-  (skipped on public repos). Nested job also uploads **`OSV Scanner SARIF file`** (5-day retention).
-- Caller job must grant **`contents: read`**, **`actions: read`**, **`pull-requests: read`**, and **`security-events: write`**
-  (nested OSV `osv-scan` requires `security-events: write`; GitHub validates that at workflow startup even when `mode: auto`
-  skips OSV on a public repo). See the reusable workflow header comment and `docs/consuming-workflows.md`.
+- Workflow: `.github/workflows/dependency-review.yml` (`workflow_call`). Required check name:
+  **`Review dependency changes`** only.
+- Read the workflow header comment and `docs/consuming-workflows.md` before changing modes, pins or caller permissions.
 
 ## CodeQL (JavaScript and TypeScript)
 
@@ -149,15 +161,23 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 - Canonical script: `.github/scripts/codeql-sarif-security-gate.ts` (sparse checkout at `job.workflow_sha` when
   `code-scanning-upload` is false).
 - Stable default check name: job **`Analyze JavaScript and TypeScript`**.
-- After editing the script, unit tests run in `.github/workflows/codeql-gate-ci.yml` (fixture unit tests and live
-  vulnerable-fixture gate).
 
 ## Mutation (changed src)
 
 - Workflow: `.github/workflows/mutation-changed.yml` (`workflow_call`).
 - Canonical script: `.github/scripts/run-mutation-changed.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`Mutation`** (override with `job-name`).
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Mutation changed unit tests`).
+
+## PR Why section gate
+
+- Org default template: `.github/pull_request_template.md` (fleet repos without a local override inherit it from this
+  repository).
+- Workflow: `.github/workflows/pr-why-section.yml` (`workflow_call`).
+- Canonical script: `.github/scripts/pr-why-section-gate.ts` (sparse checkout at `job.workflow_sha` when called as a
+  reusable).
+- Stable job check name: **`PR Why section`** (override with `job-name`).
+- This repository enforces the gate from `.github/workflows/ci.yml` job **`pr-why-section`** on `pull_request` events
+  (listed in **`ci-passed`** `needs:`). Dependabot and Release Please PRs are exempt.
 
 ## Agent file guard (ADR 0010)
 
@@ -167,7 +187,14 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
   `.github/agent-files.allow` opt-in contract aligned with the template).
 - Stable job check name: **`agent-files` / `Agent file guard`** (job id `agent-files`; override display name only via
   caller workflow job `name:` if needed).
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Agent file guard unit tests`).
+
+## ADR lint (fleet standard)
+
+- Workflow: `.github/workflows/adr-lint.yml` (`workflow_call` plus `pull_request` / `push` to `main` on this
+  repository).
+- Canonical script: `.github/scripts/check-adrs.ts` (sparse checkout at `job.workflow_sha`).
+- Stable default check name: job **`ADR lint`** (override with `job-name`).
+- Exits successfully with a notice when `docs/adr/` has no numbered `NNNN-*.md` files (safe for pre-ADR repos).
 
 ## AGENTS.md lint (fleet desloppify)
 
@@ -176,7 +203,6 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 - Canonical script: `.github/scripts/agents-md-lint.ts`; shared markdownlint config `.github/.markdownlint-cli2.jsonc` +
   `.github/.markdownlint.json` (lockfile under `.github/package-lock.json`).
 - Stable default check name: job **`AGENTS.md lint`** (override with `job-name`).
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`AGENTS.md lint unit tests`).
 - Checks: markdownlint (no inline config bypass), size budget, filler warnings and emoji errors, package script
   citations, backtick repo paths, versioned org Agent workflow block, tracked forbidden instruction files (`git ls-files`
   denylist aligned with template `check:no-claude-md` scope).
@@ -184,4 +210,6 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 ## Docs
 
 - README: workflow index.
+- After editing a gate script, its unit tests run in `.github/workflows/ci.yml` (CodeQL: `codeql-gate-ci.yml` under
+  `.github/workflows/`).
 - `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.

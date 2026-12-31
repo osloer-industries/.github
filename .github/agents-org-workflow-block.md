@@ -1,4 +1,4 @@
-<!-- org-agent-workflow:start v0.1.5 -->
+<!-- org-agent-workflow:start v0.1.7 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -15,6 +15,13 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
   necessary for performance or because a required library exists only there, and justify the
   exception in the PR. Never Python for repo scripts.
 - `AGENTS.md` is the only agent instruction file; never add `CLAUDE.md` or tool-specific rule files.
+- **Exact dependency versions:** Use exact pins in `dependencies`, `devDependencies`,
+  `optionalDependencies`, and `overrides` (no `^`, `~`, `>=`, `*`, `x`, or other ranges).
+  `engines`, `devEngines`, and `peerDependencies` may use ranges (compatibility constraints, not
+  installs). npm repos set `save-exact=true` in `.npmrc`; bun repos set `[install] exact = true` in
+  `bunfig.toml`. CI installs with a frozen lockfile only (`npm ci` / `bun install --frozen-lockfile`).
+  When converting a repo, take versions from the current lockfile so behaviour does not change.
+  Dependabot cooldown and grouping stay as they are.
 
 ### CI and workflows
 
@@ -31,23 +38,20 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 
 ### Issues, labels, assignment and status
 
-- An open issue carries one status label: `status:ready` (free to claim), `status:blocked` (waiting on another
-  issue, recorded as a "blocked by" link) or `status:needs-decision` (waiting on the owner). `owner-task` marks work
-  only the owner can do. Agents may draft and comment on it, nothing more.
-- Before you start, check that the issue is `status:ready`, has no assignee, no `claim:` comment from the last
-  48 hours and no open PR.
-- Claim before you change code: assign the account you work as and comment `claim: <agent and session>`. Several agents
-  share one account, so the comment says which agent holds the issue. One claimant per issue.
-- A claim with no activity for 48 hours and no open PR has lapsed. Comment that you are taking over, then claim.
-- When you open the PR, put `Closes #<issue>` in its body and remove `status:ready`. The merge closes the issue.
-- If you stop early, comment what is left, remove your assignment and restore the right status label.
-- When an issue closes, move issues it was blocking to `status:ready` once all their blockers are closed.
-- If the task has no issue, say so in the PR. If the repo lacks these labels, claim by assignment and comment, and tell
-  the owner. Do not create or rename labels without approval.
-- An epic may add rules (branch names, PR size). They do not replace these.
+- Status is one label per open issue: `status:ready` (free), `status:blocked` (add a "blocked by" link) or
+  `status:needs-decision` (owner). On `owner-task` issues agents only draft and comment.
+- Claim only a ready issue with no assignee, open PR or `claim:` comment under 48 hours old: assign your account and
+  comment `claim: <agent and session>`, since agents share accounts. One claimant per issue.
+- A claim idle for 48 hours with no open PR has lapsed; say you are taking over, then claim.
+- In the PR, write `Closes #<issue>` and remove `status:ready`. If you stop early, comment what is left and unassign.
+- After closing an issue, mark those it unblocked `status:ready`. Epics may add rules, not replace these.
+- No issue: say so in the PR. No status labels: claim anyway and tell the owner; do not create labels without approval.
 
 ### Pull requests
 
+- Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
+  and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
+  see the repository `AGENTS.md` for repo-specific verification steps.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
@@ -57,5 +61,17 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
   requested changes or open SonarCloud issues. Fix anything short of that yourself. Ask a human only when a real
   decision or ambiguity needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
+
+### Architecture Decision Records (ADRs)
+
+- Numbered ADRs live under `docs/adr/` (four-digit prefix filenames) and follow `docs/adr/TEMPLATE.md`.
+- Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
+  `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
+  `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
+  with `updated` on or after `created`), and a non-empty `changelog` list of `{ date: YYYY-MM-DD, summary }` entries
+  with real calendar dates.
+- Whenever you edit an existing numbered ADR, bump `updated` and append a `changelog` entry.
+- Keep `docs/adr/.markdownlint.json` disabling `MD025` (YAML `title` plus H1 false positive) while respecting repo
+  `MD013` line-length limits elsewhere.
 
 <!-- org-agent-workflow:end -->

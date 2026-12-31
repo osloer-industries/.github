@@ -54,6 +54,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | Workflow file | Check name(s) | Caller triggers |
 | --- | --- | --- |
 | `semantic-pull-request.yml` | Semantic pull request | `pull_request` (types: opened, reopened, edited, synchronize) |
+| `pr-why-section.yml` | PR Why section (override with `job-name`) | `workflow_call` from the caller CI workflow (`pull_request` job) |
 | `codeql-javascript-typescript.yml` | Analyze JavaScript and TypeScript | `pull_request`, `push` to default branch, optional weekly `schedule` |
 | `dependency-review.yml` | Review dependency changes | `pull_request` |
 | `release-please.yml` | Prepare or publish release | `push` to default branch, `workflow_dispatch` |
@@ -66,6 +67,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | `auto-merge.yml` | Auto-merge (optional; osloer-reviewer) | `schedule` (06:15, 12:15, 18:15 UTC), `workflow_dispatch`, `workflow_call` |
 | `ci-passed.yml` | Aggregate required check | Called as the final job in the main CI workflow |
 | `agents-md-lint.yml` | AGENTS.md lint (override with `job-name`) | `pull_request`, `push` to default branch |
+| `adr-lint.yml` | ADR lint (override with `job-name`) | `pull_request`, `push` to default branch |
 | `agent-files-guard.yml` | Agent file guard (`agent-files` job) | `pull_request`, `push` to default branch |
 
 ### Reusable workflow inputs (workflow security)
@@ -158,9 +160,38 @@ jobs:
 
 Omit `package-manager` (or set `npm`) to keep existing npm behavior unchanged.
 
+**Exact dependency versions (ADR 0001):** After you bump `node-npm-quality.yml`, the **Quality** job runs
+[check-exact-dependencies.ts](../.github/scripts/check-exact-dependencies.ts) before install. Every tracked
+`package.json` must pin exact versions in `dependencies`, `devDependencies`, `optionalDependencies`, and
+`overrides` (no ranges). Add repository root `.npmrc` with `save-exact=true` when using npm, or
+`bunfig.toml` with `[install] exact = true` when using bun. When adopting, copy versions from the existing
+lockfile so behaviour stays the same. `engines`, `devEngines`, and `peerDependencies` may keep compatibility
+ranges.
+
 This repository's [`ci.yml`](.github/workflows/ci.yml) exercise **npm and bun** via mirrored steps aligned with `node-npm-quality.yml` and `node-setup-smoke.yml` on `test-fixtures/package-manager-smoke/{npm,bun}` (`github.sha` substitutes for `job.workflow_sha` when testing the current commit). Same-repo `workflow_call` with `uses: ./…` fails zizmor `self-repository`; `${{ github.sha }}` in `uses:` fails actionlint — so **Sonar zero open issues** is an **inlined** job in `ci.yml`, and **auto-merge** is triggered directly on the reusable workflow via `schedule` / `workflow_dispatch` (no thin caller).
 
 ## Caller examples
+
+### Pull request `## Why` section
+
+Org default template: [`.github/pull_request_template.md`](../.github/pull_request_template.md) in this repository (inherited by other org repos without a local override). Enforce a non-empty `## Why` at the top of the description with the reusable gate (Dependabot and Release Please PRs are exempt).
+
+This repository runs the gate from [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) job **`pr-why-section`** on `pull_request` events (included in **`ci-passed`**). Consumers call the reusable from their main CI workflow:
+
+```yaml
+  pr-why-section:
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+    uses: osloer-industries/.github/.github/workflows/pr-why-section.yml@REUSABLES_SHA # v0.x.y
+
+  ci-passed:
+    needs:
+      # …other jobs…
+      - pr-why-section
+```
+
+Stable check name: job **`PR Why section`** (override with input `job-name`).
 
 ### Semantic pull request title
 
@@ -525,6 +556,27 @@ jobs:
 ```
 
 When a reusables pin bumps the block version, update the marked region (and marker version) in `AGENTS.md`; the gate prints a unified diff on drift. Pair Dependabot org-reusables bumps with that sync in the same PR.
+
+### ADR lint (fleet Architecture Decision Records)
+
+Validates numbered `docs/adr/NNNN-*.md` files: YAML frontmatter (`adr`, `title`, `status`, `created`, `updated`, `changelog`), H1 title, required sections (`## Status`, `## Context`, `## Decision`, `## Consequences`, `## Alternatives considered`), and calendar dates. When `docs/adr/` is missing or has no numbered ADRs, the job succeeds with a workflow notice (safe before a repository adopts ADRs).
+
+| Input | Default | Purpose |
+| --- | --- | --- |
+| `job-name` | `ADR lint` | Check name |
+| `timeout-minutes` | `5` | Job timeout |
+
+```yaml
+jobs:
+  adr-lint:
+    uses: osloer-industries/.github/.github/workflows/adr-lint.yml@REUSABLES_SHA # v0.x.y
+
+  ci-passed:
+    needs:
+      # …other jobs…
+      - adr-lint
+    # …
+```
 
 ### Auto-merge (Dependabot and Release Please)
 
