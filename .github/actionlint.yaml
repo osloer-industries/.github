@@ -16,6 +16,9 @@ paths:
   .github/workflows/ci-passed.yml:
     ignore:
       - 'property "workflow_sha" is not defined in object type'
+  .github/workflows/ci-paths-scope.yml:
+    ignore:
+      - 'property "workflow_sha" is not defined in object type'
   .github/workflows/node-npm-quality.yml:
     ignore:
       - 'property "workflow_sha" is not defined in object type'
@@ -28,9 +31,15 @@ paths:
   .github/workflows/agents-md-lint.yml:
     ignore:
       - 'property "workflow_sha" is not defined in object type'
+  .github/workflows/adr-lint.yml:
+    ignore:
+      - 'property "workflow_sha" is not defined in object type'
   .github/workflows/agent-files-guard.yml:
     ignore:
       - 'property "workflow_sha" is not defined in object type'
   .github/workflows/codeql-javascript-typescript.yml:
+    ignore:
+      - 'property "workflow_sha" is not defined in object type'
+  .github/workflows/pr-why-section.yml:
     ignore:
       - 'property "workflow_sha" is not defined in object type'

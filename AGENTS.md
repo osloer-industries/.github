@@ -2,7 +2,7 @@
 
 Shared reusable GitHub Actions workflows and TypeScript CI gates for the org.
 
-<!-- org-agent-workflow:start v0.1.4 -->
+<!-- org-agent-workflow:start v0.1.6 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -19,6 +19,13 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   necessary for performance or because a required library exists only there, and justify the
   exception in the PR. Never Python for repo scripts.
 - `AGENTS.md` is the only agent instruction file; never add `CLAUDE.md` or tool-specific rule files.
+- **Exact dependency versions:** Use exact pins in `dependencies`, `devDependencies`,
+  `optionalDependencies`, and `overrides` (no `^`, `~`, `>=`, `*`, `x`, or other ranges).
+  `engines`, `devEngines`, and `peerDependencies` may use ranges (compatibility constraints, not
+  installs). npm repos set `save-exact=true` in `.npmrc`; bun repos set `[install] exact = true` in
+  `bunfig.toml`. CI installs with a frozen lockfile only (`npm ci` / `bun install --frozen-lockfile`).
+  When converting a repo, take versions from the current lockfile so behaviour does not change.
+  Dependabot cooldown and grouping stay as they are.
 
 ### CI and workflows
 
@@ -35,26 +42,44 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ### Pull requests
 
+- Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
+  and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
+  see the repository `AGENTS.md` for repo-specific verification steps.
+- Open pull requests as **drafts** by default. Mark them ready for review only when the PR is ready to merge: up to date
+  with `main` (0 commits behind), no merge conflicts, **`ci-passed`** green on the current head (pending is not ready),
+  and all review threads resolved (no open SonarCloud issues or outstanding requested changes). If the PR falls behind
+  `main` or receives new review comments after being marked ready, convert it back to draft until those conditions hold
+  again. CodeQL skips draft PRs; caller `pull_request` triggers need `ready_for_review` so undrafting re-runs CI.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
   branch protection.
-- A PR is ready for review only when all of these hold: it has no conflicts and is up to date with `main`; every check
-  on the current head is green (pending is not ready); and it has no unresolved review threads, requested changes or
-  open SonarCloud issues. Fix anything short of that yourself. Ask a human only when a real decision or ambiguity
-  needs one.
+- Fix anything that blocks merge readiness yourself. Ask a human only when a real decision or ambiguity needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
+
+### Architecture Decision Records (ADRs)
+
+- Numbered ADRs live under `docs/adr/` (four-digit prefix filenames) and follow `docs/adr/TEMPLATE.md`.
+- Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
+  `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
+  `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
+  with `updated` on or after `created`), and a non-empty `changelog` list of `{ date: YYYY-MM-DD, summary }` entries
+  with real calendar dates.
+- Whenever you edit an existing numbered ADR, bump `updated` and append a `changelog` entry.
+- Keep `docs/adr/.markdownlint.json` disabling `MD025` (YAML `title` plus H1 false positive) while respecting repo
+  `MD013` line-length limits elsewhere.
 
 <!-- org-agent-workflow:end -->
 
 ## Reusable workflow maintenance (this repository)
 
-- Like `workflow-security.yml`, `agents-md-lint.yml` and `agent-files-guard.yml` also list `pull_request` / `push` to
-  `main` so this repository exercises the reusables without a same-repo `uses: ./…` caller in `ci.yml`.
+- `workflow-security.yml`, `agents-md-lint.yml`, `adr-lint.yml`, and `agent-files-guard.yml` also list
+  `pull_request` / `push` to `main` so this repo exercises reusables without a same-repo `ci.yml` caller.
 - Cross-repo reusable workflows **inline** large TypeScript gates only where checkout is unsafe
   (`.github/scripts/zizmor-thresholds-inline.ts` in `workflow-security.yml`).
 - Workflows that sparse-checkout org scripts (`sonarcloud-zero-issues.yml`, `mutation-changed.yml`, `ci-passed.yml`,
-  `auto-merge.yml`, `agents-md-lint.yml`, `agent-files-guard.yml`, `codeql-javascript-typescript.yml`) must checkout at
+  `auto-merge.yml`, `agents-md-lint.yml`, `adr-lint.yml`, `agent-files-guard.yml`,
+  `codeql-javascript-typescript.yml`) must checkout at
   **`${{ job.workflow_sha }}`** (the commit in the caller’s `uses:` pin; not `github.workflow_sha`, which is the caller
   workflow).
 - CI enforces via `.github/scripts/assert-reusables-script-checkout.ts`; optional manual smoke via
@@ -68,6 +93,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   config; exercised via `.github/package.json` `npm run check`).
 - Unit tests use **`node --test`** on Node 24; use **`--experimental-strip-types`** only where already used in this
   repository.
+- **Exact dependency versions (ADR 0001):** `.github/scripts/check-exact-dependencies.ts` in `node-npm-quality.yml`;
+  unit tests in `Package manager unit tests`.
 - Do not edit org rulesets, repository settings, or consumer repos from this repository unless explicitly asked.
 
 ## SonarCloud zero open issues
@@ -82,15 +109,17 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 - Canonical script: `.github/scripts/ci-passed-gate.ts`.
 - Preferred caller: composite action `.github/actions/ci-passed-gate` (one job, no nested `workflow_call`).
-- Legacy caller: `.github/workflows/ci-passed.yml` (`workflow_call`; composite inside by default).
+- Legacy caller: `.github/workflows/ci-passed.yml` (`workflow_call`; sparse-checkout gate script at
+  `job.workflow_sha`). Prefer the composite on an inline job when actionlint allows the pin.
 - Stable required check name: **`ci-passed`** (override with `job-name` input on the reusable workflow).
 - Caller job must use `if: always()` and pass `needs-json: ${{ toJSON(needs) }}` listing **every** upstream CI job.
 - **Docs-only PRs:** start CI with `.github/workflows/ci-paths-scope.yml`; gate other jobs with
   `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. When `run-full-ci` is `false`, skipped heavy jobs still
   pass **`ci-passed`**.
-- **CodeQL on PRs:** use `ci-paths-scope` output `run-codeql` for source/scripts/workflows paths; always run on
-  `push` / `schedule` / `merge_group`; gate tolerates `codeql` **skipped** when `run-codeql` is `false` on
-  `pull_request`.
+- **CodeQL on PRs:** `ci-paths-scope` sets `run-codeql` `false` on draft `pull_request` events and `true` on ready PRs
+  when `run-full-ci` is `true`; `push` / `schedule` / `merge_group` still run when full CI runs. Gate with
+  `needs.ci-paths-scope.outputs.run-codeql == 'true'`. `ci-passed-gate` allows `codeql` **skipped** on `pull_request`
+  only when `run-codeql` is `false`.
 - **Workflow security:** run only when `workflows-changed` is `true` (or on `push` when desired); gate tolerates
   **skipped** `workflow-security`.
 - **Sonar zero-open:** list the PR-only caller in `ci-passed` `needs:` with `if: github.event_name == 'pull_request'`.
@@ -142,6 +171,18 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Stable default check name: job **`Mutation`** (override with `job-name`).
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`Mutation changed unit tests`).
 
+## PR Why section gate
+
+- Org default template: `.github/pull_request_template.md` (fleet repos without a local override inherit it from this
+  repository).
+- Workflow: `.github/workflows/pr-why-section.yml` (`workflow_call`).
+- Canonical script: `.github/scripts/pr-why-section-gate.ts` (sparse checkout at `job.workflow_sha` when called as a
+  reusable).
+- Stable job check name: **`PR Why section`** (override with `job-name`).
+- This repository enforces the gate from `.github/workflows/ci.yml` job **`pr-why-section`** on `pull_request` events
+  (listed in **`ci-passed`** `needs:`). Dependabot and Release Please PRs are exempt.
+- After editing the script, unit tests run in `.github/workflows/ci.yml` (`PR Why section unit tests`).
+
 ## Agent file guard (ADR 0010)
 
 - Workflow: `.github/workflows/agent-files-guard.yml` (`workflow_call` plus `pull_request` / `push` to `main` on this
@@ -151,6 +192,15 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Stable job check name: **`agent-files` / `Agent file guard`** (job id `agent-files`; override display name only via
   caller workflow job `name:` if needed).
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`Agent file guard unit tests`).
+
+## ADR lint (fleet standard)
+
+- Workflow: `.github/workflows/adr-lint.yml` (`workflow_call` plus `pull_request` / `push` to `main` on this
+  repository).
+- Canonical script: `.github/scripts/check-adrs.ts` (sparse checkout at `job.workflow_sha`).
+- Stable default check name: job **`ADR lint`** (override with `job-name`).
+- After editing the script, unit tests run in `.github/workflows/ci.yml` (`ADR lint unit tests`).
+- Exits successfully with a notice when `docs/adr/` has no numbered `NNNN-*.md` files (safe for pre-ADR repos).
 
 ## AGENTS.md lint (fleet desloppify)
 
@@ -166,5 +216,4 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ## Docs
 
-- README: workflow index.
-- `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.
+- README: workflow index; `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.

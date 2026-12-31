@@ -1,4 +1,4 @@
-<!-- org-agent-workflow:start v0.1.4 -->
+<!-- org-agent-workflow:start v0.1.6 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -15,6 +15,13 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   necessary for performance or because a required library exists only there, and justify the
   exception in the PR. Never Python for repo scripts.
 - `AGENTS.md` is the only agent instruction file; never add `CLAUDE.md` or tool-specific rule files.
+- **Exact dependency versions:** Use exact pins in `dependencies`, `devDependencies`,
+  `optionalDependencies`, and `overrides` (no `^`, `~`, `>=`, `*`, `x`, or other ranges).
+  `engines`, `devEngines`, and `peerDependencies` may use ranges (compatibility constraints, not
+  installs). npm repos set `save-exact=true` in `.npmrc`; bun repos set `[install] exact = true` in
+  `bunfig.toml`. CI installs with a frozen lockfile only (`npm ci` / `bun install --frozen-lockfile`).
+  When converting a repo, take versions from the current lockfile so behaviour does not change.
+  Dependabot cooldown and grouping stay as they are.
 
 ### CI and workflows
 
@@ -31,14 +38,31 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ### Pull requests
 
+- Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
+  and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
+  see the repository `AGENTS.md` for repo-specific verification steps.
+- Open pull requests as **drafts** by default. Mark them ready for review only when the PR is ready to merge: up to date
+  with `main` (0 commits behind), no merge conflicts, **`ci-passed`** green on the current head (pending is not ready),
+  and all review threads resolved (no open SonarCloud issues or outstanding requested changes). If the PR falls behind
+  `main` or receives new review comments after being marked ready, convert it back to draft until those conditions hold
+  again. CodeQL skips draft PRs; caller `pull_request` triggers need `ready_for_review` so undrafting re-runs CI.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
   branch protection.
-- A PR is ready for review only when all of these hold: it has no conflicts and is up to date with `main`; every check
-  on the current head is green (pending is not ready); and it has no unresolved review threads, requested changes or
-  open SonarCloud issues. Fix anything short of that yourself. Ask a human only when a real decision or ambiguity
-  needs one.
+- Fix anything that blocks merge readiness yourself. Ask a human only when a real decision or ambiguity needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
+
+### Architecture Decision Records (ADRs)
+
+- Numbered ADRs live under `docs/adr/` (four-digit prefix filenames) and follow `docs/adr/TEMPLATE.md`.
+- Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
+  `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
+  `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
+  with `updated` on or after `created`), and a non-empty `changelog` list of `{ date: YYYY-MM-DD, summary }` entries
+  with real calendar dates.
+- Whenever you edit an existing numbered ADR, bump `updated` and append a `changelog` entry.
+- Keep `docs/adr/.markdownlint.json` disabling `MD025` (YAML `title` plus H1 false positive) while respecting repo
+  `MD013` line-length limits elsewhere.
 
 <!-- org-agent-workflow:end -->
