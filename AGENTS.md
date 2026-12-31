@@ -45,16 +45,16 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
   and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
   see the repository `AGENTS.md` for repo-specific verification steps.
-- Open pull requests as **drafts**. Mark them ready for review only when CI is green and there are no conflicts with
-  `main` (CodeQL and other heavy gates skip draft PRs; `ready_for_review` re-runs CI).
+- Open pull requests as **drafts** by default. Mark them ready for review only when the PR is ready to merge: up to date
+  with `main` (0 commits behind), no merge conflicts, **`ci-passed`** green on the current head (pending is not ready),
+  and all review threads resolved (no open SonarCloud issues or outstanding requested changes). If the PR falls behind
+  `main` or receives new review comments after being marked ready, convert it back to draft until those conditions hold
+  again. CodeQL skips draft PRs; caller `pull_request` triggers need `ready_for_review` so undrafting re-runs CI.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
   branch protection.
-- A PR is ready for review only when all of these hold: it has no conflicts and is up to date with `main`; every check
-  on the current head is green (pending is not ready); and it has no unresolved review threads, requested changes or
-  open SonarCloud issues. Fix anything short of that yourself. Ask a human only when a real decision or ambiguity
-  needs one.
+- Fix anything that blocks merge readiness yourself. Ask a human only when a real decision or ambiguity needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
 
 ### Architecture Decision Records (ADRs)

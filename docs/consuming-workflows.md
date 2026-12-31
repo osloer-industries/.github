@@ -225,9 +225,11 @@ Call CodeQL when `ci-paths-scope` outputs **`run-codeql: 'true'`**. **`run-codeq
 push. Non-PR events still run CodeQL on `push` to the default branch, optional weekly `schedule`, and `merge_group` when
 `run-full-ci` is `true`.
 
-**Agents:** open pull requests as **drafts** and mark them ready only when CI is green and there are no conflicts with
-`main`. Caller `pull_request` triggers must include **`ready_for_review`** (with `opened`, `synchronize`, and
-`reopened`) so undrafting re-runs CI including CodeQL.
+**Agents:** open pull requests as **drafts** by default. Mark them ready for review only when the PR is ready to merge:
+up to date with `main` (0 commits behind), no merge conflicts, **`ci-passed`** green on the current head, and all review
+threads resolved. If the PR falls behind `main` or receives new review comments after being marked ready, convert it back
+to draft until those conditions hold again. Caller `pull_request` triggers must include **`ready_for_review`** (with
+`opened`, `synchronize`, and `reopened`) so undrafting re-runs CI including CodeQL.
 
 ```yaml
   ci-paths-scope:
