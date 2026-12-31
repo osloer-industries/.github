@@ -55,7 +55,7 @@ Org **AGENTS.md** (in this repository and copied into consumer repos) requires C
 | --- | --- | --- |
 | `semantic-pull-request.yml` | Semantic pull request | `pull_request` (types: opened, reopened, edited — not `synchronize`) |
 | `pr-why-section.yml` | PR Why section (override with `job-name`) | `workflow_call` from the caller CI workflow (`pull_request` job) |
-| `codeql-javascript-typescript.yml` | Analyze JavaScript and TypeScript | `workflow_call` from CI on `push` to default branch, weekly `schedule`, `merge_group` — not `pull_request` |
+| `codeql-javascript-typescript.yml` | Analyze JavaScript and TypeScript | `workflow_call` when `ci-paths-scope` `run-codeql` is `true` (public PRs; private PRs only with `codeql-pr-paths`; always on `push` / `schedule` / `merge_group` when full CI runs) |
 | `dependency-review.yml` | Review dependency changes | `pull_request` |
 | `release-please.yml` | Prepare or publish release | `push` to default branch, `workflow_dispatch` |
 | `sonarqube-cloud-node.yml` | Analyze | `pull_request`, `push` to default branch |
@@ -212,17 +212,26 @@ jobs:
 
 ### CodeQL
 
-Call CodeQL from the main CI workflow (or a dedicated workflow) on **`push` to the default branch**, optional weekly
-`schedule`, and **`merge_group`** — not on every `pull_request`. That matches org `ci-paths-scope` (`run-codeql` is
-`false` on PRs) while keeping `main` protected via post-merge analysis and merge-queue runs.
+Call CodeQL when `ci-paths-scope` outputs **`run-codeql: 'true'`**. On **public** repos that includes every
+`pull_request` (free standard runners). On **private** repos, PR CodeQL is **off** unless you pass optional
+`codeql-pr-paths` globs to `ci-paths-scope` and the PR changes a matching path — that keeps most of the fleet’s
+per-PR minute savings while preserving pre-merge scans on public repos such as **vakt**. Non-PR events still run CodeQL
+on `push` to the default branch, optional weekly `schedule`, and `merge_group` when `run-full-ci` is `true`.
 
 ```yaml
-# Inside CI jobs (preferred), or a workflow with only push / schedule / merge_group triggers:
+  ci-paths-scope:
+    uses: osloer-industries/.github/.github/workflows/ci-paths-scope.yml@REUSABLES_SHA # v0.x.y
+    with:
+      # Private repos only — one glob per line; omit or leave empty to skip PR CodeQL:
+      codeql-pr-paths: |
+        src/**
+        services/policy/**
+
   codeql:
     needs: ci-paths-scope
     if: |
       needs.ci-paths-scope.outputs.run-full-ci == 'true' &&
-      github.event_name != 'pull_request'
+      needs.ci-paths-scope.outputs.run-codeql == 'true'
     uses: osloer-industries/.github/.github/workflows/codeql-javascript-typescript.yml@REUSABLES_SHA # v0.x.y
     permissions:
       contents: read
@@ -237,7 +246,7 @@ Private repositories without GitHub Advanced Security cannot upload to Code Scan
     needs: ci-paths-scope
     if: |
       needs.ci-paths-scope.outputs.run-full-ci == 'true' &&
-      github.event_name != 'pull_request'
+      needs.ci-paths-scope.outputs.run-codeql == 'true'
     uses: osloer-industries/.github/.github/workflows/codeql-javascript-typescript.yml@REUSABLES_SHA # v0.x.y
     permissions:
       contents: read
@@ -637,14 +646,14 @@ Run quality/tests, workflow-security, CodeQL, SonarCloud zero-open-issues, and a
 | --- | --- |
 | `sonar-zero-open-issues` | non–`pull_request` events (PR-only caller job) |
 | `sonar-analyze` | `merge_group` only (queue commits skip PR-oriented Sonar analyse; CodeQL and tests still run) |
-| `codeql` | `pull_request` (org policy: skip PR CodeQL; gate on `push` / `schedule` / `merge_group`); also when `run-full-ci` is `false` |
+| `codeql` | `ci-paths-scope` `run-codeql` is `false` (private PRs without a matching `codeql-pr-paths` hit, or docs-only `run-full-ci` is `false`) |
 | `workflow-security` | job-level `if` skipped the run (no workflow file changes) |
 | `fleet-adoption-doc` | `pull_request` when `workflows-changed` is `false`; `push` / `schedule` / `merge_group` when `run-full-ci` is `false` |
 | Heavy jobs (`quality`, scanners, …) | `ci-paths-scope` output `run-full-ci` is `false` (docs-only PR) |
 
 **Org rulesets:** require only the check **`ci-passed`**. Do not list individual scanner jobs as required.
 
-**Paths scope:** call `ci-paths-scope.yml` first; gate other jobs with `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. Run workflow-security only when `workflows-changed == 'true'` (still under full CI). Skip CodeQL on `pull_request`; keep it on `push`, `schedule`, and `merge_group` when `run-full-ci` is `true` (`run-codeql` is `false` on PRs). Skip CI Sonar jobs on pull requests when `product-code-changed == 'false'` (workflow pins only); `ci-passed-gate` allows that skip.
+**Paths scope:** call `ci-paths-scope.yml` first; gate other jobs with `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. Run workflow-security only when `workflows-changed == 'true'` (still under full CI). Gate CodeQL with `run-codeql` (public PRs stay on; private PRs use optional `codeql-pr-paths`). Skip CI Sonar jobs on pull requests when `product-code-changed == 'false'` (workflow pins only); `ci-passed-gate` allows that skip.
 
 **PR title caller:** `types: [opened, reopened, edited]` only (not `synchronize`); define `concurrency` on the caller workflow.
 
@@ -691,7 +700,7 @@ jobs:
     needs: ci-paths-scope
     if: |
       needs.ci-paths-scope.outputs.run-full-ci == 'true' &&
-      github.event_name != 'pull_request'
+      needs.ci-paths-scope.outputs.run-codeql == 'true'
     uses: osloer-industries/.github/.github/workflows/codeql-javascript-typescript.yml@REUSABLES_SHA # v0.x.y
     permissions:
       contents: read
@@ -761,7 +770,7 @@ Behaviour with these reusables:
 - **Mutation** (`mutation-changed.yml`): changed-file mutation runs on `merge_group`, diffing `github.event.merge_group.base_sha`…`head_sha` (same as pull requests).
 - **SonarCloud zero open issues**: remains pull-request-only; the gate allows it to be `skipped` on `merge_group`.
 - **Sonar analyse** (`sonarqube-cloud-node.yml`): skip the caller job on `merge_group` (see the `sonar-analyze` `if:` in the CI example above). `ci-passed-gate` allows that skip **only** on `merge_group`.
-- **CodeQL, tests, quality, workflow-security**: keep running when `run-full-ci` is true; CodeQL runs on non–`pull_request` events (`push`, `schedule`, `merge_group`), not on PR synchronize pushes.
+- **CodeQL, tests, quality, workflow-security**: keep running when `run-full-ci` is true; CodeQL follows `run-codeql` (public PRs on; private PRs optional via `codeql-pr-paths`).
 
 This repository’s own [`ci.yml`](.github/workflows/ci.yml) lists `merge_group` so the inlined `ci-passed` gate is exercised on queue commits.
 

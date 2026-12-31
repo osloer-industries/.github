@@ -168,7 +168,11 @@ function skippedAllowedForCodeqlJob(
     return false;
   }
   if (eventName === "pull_request") {
-    return true;
+    const entry = needs[ciPathsScopeJobId];
+    if (entry?.result === "success" && entry.outputs?.["run-codeql"] === "false") {
+      return true;
+    }
+    return false;
   }
   if (isDocsOnlyCiScope(needs, ciPathsScopeJobId)) {
     return true;
