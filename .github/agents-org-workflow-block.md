@@ -41,6 +41,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
   and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
   see the repository `AGENTS.md` for repo-specific verification steps.
+- Open pull requests as **drafts**. Mark them ready for review only when CI is green and there are no conflicts with
+  `main` (CodeQL and other heavy gates skip draft PRs; `ready_for_review` re-runs CI).
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass

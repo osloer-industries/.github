@@ -11,13 +11,6 @@ on:
         description: Job timeout
         type: number
         default: 5
-      codeql-pr-paths:
-        description: |
-          Private repos only: run CodeQL on pull_request when a changed file matches one of these
-          path globs (one per line; `#` comments allowed). Empty skips PR CodeQL on private repos.
-          Public repos always keep PR CodeQL when run-full-ci is true.
-        type: string
-        default: ""
     outputs:
       run-full-ci:
         description: Whether non-documentation paths changed (string `true` or `false`)
@@ -117,10 +110,7 @@ jobs:
         env:
           RUN_FULL_CI: ${{ steps.filter.outputs.full-ci }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
-          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
-          CODEQL_PR_PATHS: ${{ inputs.codeql-pr-paths }}
-          PULL_REQUEST_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+          PULL_REQUEST_DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
           node reusables-codeql-scope/.github/scripts/ci-paths-run-codeql.ts >> "$GITHUB_OUTPUT"

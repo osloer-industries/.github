@@ -23,7 +23,7 @@ on:
         type: string
         default: sonar-zero-open-issues
       codeql-job:
-        description: Caller needs job id for CodeQL (skipped on pull_request; main/schedule/merge_group only)
+        description: Caller needs job id for CodeQL (may be skipped on draft pull_request when run-codeql is false)
         type: string
         default: codeql
       workflow-security-job:
