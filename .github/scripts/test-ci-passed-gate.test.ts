@@ -55,8 +55,8 @@ void test("allows sonar-zero-open-issues skipped on push", () => {
   assert.deepEqual(findNeedsFailures(needs, "schedule"), []);
 });
 
-void test("allows codeql skipped on pull_request when run-codeql is false", () => {
-  const needs = {
+void test("allows codeql skipped on draft pull_request when run-codeql is false", () => {
+  const draftSkippedOk = {
     "ci-paths-scope": {
       result: "success",
       outputs: { "run-codeql": "false", "run-full-ci": "true" },
@@ -64,18 +64,19 @@ void test("allows codeql skipped on pull_request when run-codeql is false", () =
     codeql: { result: "skipped" },
     quality: { result: "success" },
   };
-  assert.deepEqual(findNeedsFailures(needs, "pull_request"), []);
+  assert.deepEqual(findNeedsFailures(draftSkippedOk, "pull_request"), []);
 });
 
-void test("rejects codeql skipped on pull_request when run-codeql is true", () => {
-  const needs = {
+void test("rejects codeql skipped on ready (non-draft) pull_request when run-codeql is true", () => {
+  const readySkippedBad = {
     "ci-paths-scope": {
       result: "success",
       outputs: { "run-codeql": "true", "run-full-ci": "true" },
     },
     codeql: { result: "skipped" },
+    quality: { result: "success" },
   };
-  assert.deepEqual(findNeedsFailures(needs, "pull_request"), ["codeql: skipped"]);
+  assert.deepEqual(findNeedsFailures(readySkippedBad, "pull_request"), ["codeql: skipped"]);
 });
 
 void test("allows codeql skipped on push when docs-only scope", () => {
