@@ -58,8 +58,8 @@ export function pathMatchesCodeqlPrGlob(path: string, pattern: string): boolean 
   }
   if (normalized.includes("*")) {
     const escaped = normalized
-      .replaceAll("\\", "\\\\")
-      .replaceAll(".", "\\.")
+      .replaceAll("\\", String.raw`\\`)
+      .replaceAll(".", String.raw`\.`)
       .replaceAll("**", "\0")
       .replaceAll("*", "[^/]*")
       .replaceAll("\0", ".*");

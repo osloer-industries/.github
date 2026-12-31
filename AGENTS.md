@@ -115,10 +115,10 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - **Docs-only PRs:** start CI with `.github/workflows/ci-paths-scope.yml`; gate other jobs with
   `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. When `run-full-ci` is `false`, skipped heavy jobs still
   pass **`ci-passed`**.
-- **CodeQL on PRs:** **public** repos keep `run-codeql` `true` on every `pull_request` (free runners). **Private** repos
-  skip PR CodeQL unless the caller passes `codeql-pr-paths` globs and the PR touches a matching path; otherwise coverage
-  stays on `push` to default branch, optional weekly `schedule`, and `merge_group`. Gate with
-  `needs.ci-paths-scope.outputs.run-codeql == 'true'`; `ci-passed-gate` allows `codeql` **skipped** on `pull_request` only when `run-codeql` is `false`.
+- **CodeQL on PRs:** **public** repos keep `run-codeql` `true` on `pull_request`. **Private** repos skip PR CodeQL
+  unless `codeql-pr-paths` matches the diff; `push` / `schedule` / `merge_group` still run. Gate with
+  `needs.ci-paths-scope.outputs.run-codeql == 'true'`; `ci-passed-gate` allows `codeql` **skipped** on `pull_request`
+  only when `run-codeql` is `false`.
 - **Workflow security:** run only when `workflows-changed` is `true` (or on `push` when desired); gate tolerates
   **skipped** `workflow-security`.
 - **Sonar zero-open:** list the PR-only caller in `ci-passed` `needs:` with `if: github.event_name == 'pull_request'`.
