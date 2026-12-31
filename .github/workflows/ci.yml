@@ -133,6 +133,8 @@ jobs:
         run: node --test .github/scripts/test-ci-passed-gate.test.ts
       - name: Run ci-paths-scope CodeQL unit tests
         run: node --test .github/scripts/test-ci-paths-run-codeql.test.ts
+      - name: Run ci-paths-scope CodeQL draft PR contract
+        run: node .github/scripts/assert-ci-paths-run-codeql-draft.ts
       - name: Run ci-passed workflow contract tests
         run: node --test .github/scripts/test-assert-ci-passed-workflow.test.ts
       - name: Run nested reusable permission contract tests
@@ -564,8 +566,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
-      pull-requests: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

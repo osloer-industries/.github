@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Fail closed unless every entry in the GitHub Actions `needs` context is result success.
- * Selective `skipped` results are allowed for event-scoped jobs, workflow-only gates, fleet-adoption-doc path scope, docs-only CI, CodeQL off PRs, and sonar-analyze on merge_group only.
+ * Selective `skipped` results are allowed for event-scoped jobs, workflow-only gates, fleet-adoption-doc path scope, docs-only CI, CodeQL off draft PRs, and sonar-analyze on merge_group only.
  */
 
 import { fileURLToPath } from "node:url";

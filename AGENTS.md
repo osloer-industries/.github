@@ -2,7 +2,7 @@
 
 Shared reusable GitHub Actions workflows and TypeScript CI gates for the org.
 
-<!-- org-agent-workflow:start v0.1.7 -->
+<!-- org-agent-workflow:start v0.1.8 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
@@ -56,14 +56,17 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 - Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
   and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
   see the repository `AGENTS.md` for repo-specific verification steps.
+- Open pull requests as **drafts** by default. Mark them ready for review only when the PR is ready to merge: up to date
+  with the default branch (0 commits behind), no merge conflicts, **`ci-passed`** green on the current head (pending is
+  not ready), and all review threads resolved (no open SonarCloud issues or outstanding requested changes). If the PR
+  falls behind the default branch or receives new review comments after being marked ready, convert it back to draft
+  until those conditions hold again. CodeQL skips draft PRs; caller `pull_request` triggers need
+  `ready_for_review` so undrafting re-runs CI.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
   branch protection.
-- A PR is ready for review only when all of these hold: it has no conflicts and is up to date with the default
-  branch; every check on the current head is green (pending is not ready); and it has no unresolved review threads,
-  requested changes or open SonarCloud issues. Fix anything short of that yourself. Ask a human only when a real
-  decision or ambiguity needs one.
+- Fix anything that blocks merge readiness yourself. Ask a human only when a real decision or ambiguity needs one.
 - Never touch secrets, permissions, repo settings or rulesets without explicit human approval.
 
 ### Architecture Decision Records (ADRs)
@@ -83,9 +86,8 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 
 ## Reusable workflow maintenance (this repository)
 
-- Like `workflow-security.yml`, `agents-md-lint.yml`, `adr-lint.yml` and `agent-files-guard.yml` also list
-  `pull_request` / `push` to `main` so this repository exercises the reusables without a same-repo `uses: ./…`
-  caller in `ci.yml`.
+- `workflow-security.yml`, `agents-md-lint.yml`, `adr-lint.yml`, and `agent-files-guard.yml` also list
+  `pull_request` / `push` to `main` so this repo exercises reusables without a same-repo `ci.yml` caller.
 - Cross-repo reusable workflows **inline** large TypeScript gates only where checkout is unsafe
   (`.github/scripts/zizmor-thresholds-inline.ts` in `workflow-security.yml`).
 - Workflows that sparse-checkout org scripts (`sonarcloud-zero-issues.yml`, `mutation-changed.yml`, `ci-passed.yml`,
@@ -119,15 +121,17 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 
 - Canonical script: `.github/scripts/ci-passed-gate.ts`.
 - Preferred caller: composite action `.github/actions/ci-passed-gate` (one job, no nested `workflow_call`).
-- Legacy caller: `.github/workflows/ci-passed.yml` (`workflow_call`; composite inside by default).
+- Legacy caller: `.github/workflows/ci-passed.yml` (`workflow_call`; sparse-checkout gate script at
+  `job.workflow_sha`). Prefer the composite on an inline job when actionlint allows the pin.
 - Stable required check name: **`ci-passed`** (override with `job-name` input on the reusable workflow).
 - Caller job must use `if: always()` and pass `needs-json: ${{ toJSON(needs) }}` listing **every** upstream CI job.
 - **Docs-only PRs:** start CI with `.github/workflows/ci-paths-scope.yml`; gate other jobs with
   `if: needs.ci-paths-scope.outputs.run-full-ci == 'true'`. When `run-full-ci` is `false`, skipped heavy jobs still
   pass **`ci-passed`**.
-- **CodeQL on PRs:** use `ci-paths-scope` output `run-codeql` for source/scripts/workflows paths; always run on
-  `push` / `schedule` / `merge_group`; gate tolerates `codeql` **skipped** when `run-codeql` is `false` on
-  `pull_request`.
+- **CodeQL on PRs:** `ci-paths-scope` sets `run-codeql` `false` on draft `pull_request` events and `true` on ready PRs
+  when `run-full-ci` is `true`; `push` / `schedule` / `merge_group` still run when full CI runs. Gate with
+  `needs.ci-paths-scope.outputs.run-codeql == 'true'`. `ci-passed-gate` allows `codeql` **skipped** on `pull_request`
+  only when `run-codeql` is `false`.
 - **Workflow security:** run only when `workflows-changed` is `true` (or on `push` when desired); gate tolerates
   **skipped** `workflow-security`.
 - **Sonar zero-open:** list the PR-only caller in `ci-passed` `needs:` with `if: github.event_name == 'pull_request'`.
@@ -210,7 +214,6 @@ These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) workin
 
 ## Docs
 
-- README: workflow index.
+- README: workflow index; `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.
 - After editing a gate script, its unit tests run in `.github/workflows/ci.yml` (CodeQL: `codeql-gate-ci.yml` under
   `.github/workflows/`).
-- `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.
