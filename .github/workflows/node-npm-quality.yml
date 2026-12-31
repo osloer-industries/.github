@@ -84,9 +84,22 @@ jobs:
           repository: osloer-industries/.github
           ref: ${{ job.workflow_sha }}
           path: reusables-pm
-          sparse-checkout: .github/actions/package-manager/package-manager.ts
+          sparse-checkout: |
+            .github/actions/package-manager/package-manager.ts
+            .github/scripts/check-exact-dependencies.ts
           sparse-checkout-cone-mode: true
           persist-credentials: false
+      - name: Exact dependency versions
+        env:
+          PACKAGE_MANAGER: ${{ inputs.package-manager }}
+          PROJECT_ROOT: ${{ inputs.project-root }}
+        run: |
+          set -euo pipefail
+          runner="node"
+          if [ "$PACKAGE_MANAGER" = "bun" ]; then
+            runner="bun"
+          fi
+          "$runner" reusables-pm/.github/scripts/check-exact-dependencies.ts
       - name: Install dependencies
         env:
           PACKAGE_MANAGER: ${{ inputs.package-manager }}

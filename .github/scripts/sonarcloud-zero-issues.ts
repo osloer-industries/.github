@@ -338,6 +338,8 @@ export function latestFailedCeForPullRequest(
     if (status === "FAILED" || status === "CANCELED") {
       return task;
     }
+    // CE activity is newest-first; only the latest task for this PR matters.
+    return undefined;
   }
   return undefined;
 }

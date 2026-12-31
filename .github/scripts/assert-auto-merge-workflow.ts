@@ -111,8 +111,11 @@ function fail(path: string, message: string): void {
 
 const reusable = readRequiredFile(REUSABLE);
 
-if (!reusable.includes('cron: "*/10 * * * *"')) {
-  fail(REUSABLE, "must run on a 10-minute schedule (trusted trigger; no pull_request)");
+if (!reusable.includes('cron: "15 6,12,18 * * *"')) {
+  fail(
+    REUSABLE,
+    "must run on trusted schedule (15 6,12,18 * * * — 06:15, 12:15, 18:15 UTC; no pull_request)",
+  );
 }
 
 if (!reusable.includes("workflow_dispatch:")) {

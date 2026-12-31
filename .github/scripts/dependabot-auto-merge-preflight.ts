@@ -77,11 +77,37 @@ function dependabotLoginMatches(login: string | null | undefined): boolean {
   return (login ?? "").trim().toLowerCase() === DEPENDABOT_LOGIN.toLowerCase();
 }
 
+/** GitHub's committer login when it signs commits on behalf of Dependabot (web-flow). */
+const GITHUB_WEB_FLOW_LOGIN = "web-flow";
+
+function githubWebFlowLoginMatches(login: string | null | undefined): boolean {
+  return (login ?? "").trim().toLowerCase() === GITHUB_WEB_FLOW_LOGIN.toLowerCase();
+}
+
 function verificationDetail(reason: string | null | undefined): string {
   if (typeof reason !== "string" || reason.length === 0) {
     return "";
   }
   return ` (${reason})`;
+}
+
+function nonDependabotCommitterTrustFailure(
+  committerLogin: string,
+  verification: NonNullable<PullRequestCommitLike["commit"]>["verification"],
+): { proceed: false; reason: string } | null {
+  if (githubWebFlowLoginMatches(committerLogin)) {
+    if (verification?.verified !== true) {
+      return {
+        proceed: false,
+        reason: `Dependabot pull request includes a GitHub-signed commit without a verified signature${verificationDetail(verification?.reason)}; skipping auto-merge metadata fetch.`,
+      };
+    }
+    return null;
+  }
+  return {
+    proceed: false,
+    reason: `Dependabot pull request includes a commit recommitted by ${JSON.stringify(committerLogin)}; skipping auto-merge metadata fetch.`,
+  };
 }
 
 function trustSingleDependabotCommit(
@@ -102,14 +128,13 @@ function trustSingleDependabotCommit(
   }
 
   const committerLogin = (commit.committer?.login ?? "").trim();
-  if (committerLogin.length > 0 && !dependabotLoginMatches(committerLogin)) {
-    return {
-      proceed: false,
-      reason: `Dependabot pull request includes a commit recommitted by ${JSON.stringify(committerLogin)}; skipping auto-merge metadata fetch.`,
-    };
-  }
-
   const verification = commit.commit?.verification;
+  if (committerLogin.length > 0 && !dependabotLoginMatches(committerLogin)) {
+    const committerFailure = nonDependabotCommitterTrustFailure(committerLogin, verification);
+    if (committerFailure !== null) {
+      return committerFailure;
+    }
+  }
   if (verification && verification.verified !== true) {
     return {
       proceed: false,

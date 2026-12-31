@@ -2,7 +2,7 @@ name: Reusable — auto-merge low-risk PRs
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "15 6,12,18 * * *"
   workflow_dispatch:
   workflow_call:
     inputs:

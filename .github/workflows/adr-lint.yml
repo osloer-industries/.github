@@ -1,0 +1,48 @@
+name: Reusable — ADR lint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      job-name:
+        description: GitHub check name shown for this job
+        type: string
+        default: ADR lint
+      timeout-minutes:
+        description: Job timeout
+        type: number
+        default: 5
+
+concurrency:
+  group: adr-lint-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adr-lint:
+    name: ${{ inputs.job-name || 'ADR lint' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes || 5 }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: osloer-industries/.github
+          ref: ${{ job.workflow_sha || github.sha }}
+          path: reusables
+          sparse-checkout: |
+            .github/scripts/check-adrs.ts
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
+      - name: Validate Architecture Decision Records
+        env:
+          ADR_CHECK_REPO_ROOT: ${{ github.workspace }}
+        run: node reusables/.github/scripts/check-adrs.ts "${ADR_CHECK_REPO_ROOT}"

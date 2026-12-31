@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.20](https://github.com/osloer-industries/.github/compare/v0.1.19...v0.1.20) (2026-12-28)
+
+
+### Features
+
+* **adr:** add org ADR standard and reusable adr-lint workflow ([#105](https://github.com/osloer-industries/.github/issues/105)) ([81bff01](https://github.com/osloer-industries/.github/commit/81bff011eafab9ddb5b3d7a39b0c357468abbb7f))
+* org PR template and ## Why description gate ([#112](https://github.com/osloer-industries/.github/issues/112)) ([9cf633f](https://github.com/osloer-industries/.github/commit/9cf633fc44848982e1a537cba7cbab3c488c568c))
+
+## [0.1.19](https://github.com/osloer-industries/.github/compare/v0.1.18...v0.1.19) (2026-12-24)
+
+
+### Bug Fixes
+
+* **auto-merge:** allow GitHub-signed web-flow committer for Dependabot commits ([#100](https://github.com/osloer-industries/.github/issues/100)) ([400a851](https://github.com/osloer-industries/.github/commit/400a851de326cd62d45188eea40bdde201e41ec3))
+
+## [0.1.18](https://github.com/osloer-industries/.github/compare/v0.1.17...v0.1.18) (2026-12-23)
+
+
+### Bug Fixes
+
+* **sonar:** only fail when latest PR compute-engine task failed ([#97](https://github.com/osloer-industries/.github/issues/97)) ([6cdf936](https://github.com/osloer-industries/.github/commit/6cdf93667318a8dff25a85b5cd3bb4312d70eebd))
+
 ## [0.1.17](https://github.com/osloer-industries/.github/compare/v0.1.16...v0.1.17) (2026-12-17)
 
 

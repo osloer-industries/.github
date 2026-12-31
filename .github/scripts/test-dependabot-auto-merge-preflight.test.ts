@@ -35,6 +35,80 @@ void test("dependabotCommitsTrustworthy accepts dependabot-only commits", () => 
   );
 });
 
+void test("dependabotCommitsTrustworthy accepts verified web-flow committer for dependabot author", () => {
+  assert.deepEqual(
+    dependabotCommitsTrustworthy([
+      {
+        author: { login: "dependabot[bot]" },
+        committer: { login: "web-flow" },
+        commit: { verification: { verified: true, reason: "valid" } },
+      },
+    ]),
+    { proceed: true },
+  );
+});
+
+void test("dependabotCommitsTrustworthy rejects unverified web-flow committer", () => {
+  const unverified = dependabotCommitsTrustworthy([
+    {
+      author: { login: "dependabot[bot]" },
+      committer: { login: "web-flow" },
+      commit: { verification: { verified: false, reason: "unsigned" } },
+    },
+  ]);
+  assert.equal(unverified.proceed, false);
+  if (unverified.proceed) {
+    assert.fail("expected unverified web-flow refusal");
+  }
+  assert.match(unverified.reason, /verified signature/i);
+});
+
+void test("dependabotCommitsTrustworthy rejects web-flow committer with missing verification", () => {
+  const missing = dependabotCommitsTrustworthy([
+    {
+      author: { login: "dependabot[bot]" },
+      committer: { login: "web-flow" },
+      commit: { message: "bump" },
+    },
+  ]);
+  assert.equal(missing.proceed, false);
+  if (missing.proceed) {
+    assert.fail("expected web-flow without verification refusal");
+  }
+  assert.match(missing.reason, /verified signature/i);
+});
+
+void test("dependabotCommitsTrustworthy rejects web-flow committer with non-dependabot author", () => {
+  const mixed = dependabotCommitsTrustworthy([
+    {
+      author: { login: "tn819" },
+      committer: { login: "web-flow" },
+      commit: { verification: { verified: true, reason: "valid" } },
+    },
+  ]);
+  assert.equal(mixed.proceed, false);
+  if (mixed.proceed) {
+    assert.fail("expected non-dependabot author refusal");
+  }
+  assert.match(mixed.reason, /tn819/);
+});
+
+void test("dependabotCommitsTrustworthy rejects other verified non-dependabot committers", () => {
+  const bot = dependabotCommitsTrustworthy([
+    {
+      author: { login: "dependabot[bot]" },
+      committer: { login: "osloer-reviewer[bot]" },
+      commit: { verification: { verified: true, reason: "valid" } },
+    },
+  ]);
+  assert.equal(bot.proceed, false);
+  if (bot.proceed) {
+    assert.fail("expected non-dependabot committer refusal");
+  }
+  assert.match(bot.reason, /osloer-reviewer/);
+  assert.match(bot.reason, /recommitted/i);
+});
+
 void test("dependabotCommitsTrustworthy rejects human recommitted dependabot commits", () => {
   const tampered = dependabotCommitsTrustworthy([
     {

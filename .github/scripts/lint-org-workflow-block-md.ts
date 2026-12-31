@@ -21,6 +21,18 @@ try {
     ["--config", ".markdownlint-cli2.jsonc", target],
     { cwd: dotGithub, stdio: "inherit" },
   );
+
+  const prTemplateWrapped = `# Org pull request template\n\n${readFileSync(
+    join(dotGithub, "pull_request_template.md"),
+    "utf8",
+  )}`;
+  const prTemplateTarget = join(tempDir, "pull_request_template.wrap.md");
+  writeFileSync(prTemplateTarget, prTemplateWrapped, "utf8");
+  execFileSync(
+    join(dotGithub, "node_modules", ".bin", "markdownlint-cli2"),
+    ["--config", ".markdownlint-cli2.jsonc", prTemplateTarget],
+    { cwd: dotGithub, stdio: "inherit" },
+  );
 } finally {
   rmSync(tempDir, { recursive: true, force: true });
 }
