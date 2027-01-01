@@ -559,7 +559,7 @@ When a reusables pin bumps the block version, update the marked region (and mark
 
 ### ADR lint (fleet Architecture Decision Records)
 
-Validates numbered `docs/adr/NNNN-*.md` files: YAML frontmatter (`adr`, `title`, `status`, `created`, `updated`, `changelog`), H1 title, required sections (`## Status`, `## Context`, `## Decision`, `## Consequences`, `## Alternatives considered`), and calendar dates. When `docs/adr/` is missing or has no numbered ADRs, the job succeeds with a workflow notice (safe before a repository adopts ADRs).
+Validates numbered `docs/adr/NNNN-*.md` files: YAML frontmatter (`adr`, `title`, `status`, `created`, `updated`, `changelog`), H1 title, required sections (`## Status`, `## Context`, `## Decision`, `## Consequences`, `## Alternatives considered`), and calendar dates. It also checks the folder: `README.md`, `TEMPLATE.md` and `.markdownlint.json` exist, file names are `NNNN-lower-kebab-case.md`, numbers are unique, the index links every record, `updated` equals the newest changelog date, and a superseded ADR names its replacement in `superseded-by`. On pull requests, an ADR that changed must also have a new changelog entry. The full standard is [docs/adr/README.md](adr/README.md). When `docs/adr/` is missing or has no numbered ADRs, the job succeeds with a workflow notice (safe before a repository adopts ADRs).
 
 | Input | Default | Purpose |
 | --- | --- | --- |

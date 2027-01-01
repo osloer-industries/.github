@@ -200,6 +200,8 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Canonical script: `.github/scripts/check-adrs.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`ADR lint`** (override with `job-name`).
 - After editing the script, unit tests run in `.github/workflows/ci.yml` (`ADR lint unit tests`).
+- Standard (folder, record and provider rules): `docs/adr/README.md`. Change it together with the script.
+- On `pull_request`, every changed ADR needs a new `changelog` entry compared with the base branch (`HEAD^1`).
 - Exits successfully with a notice when `docs/adr/` has no numbered `NNNN-*.md` files (safe for pre-ADR repos).
 
 ## AGENTS.md lint (fleet desloppify)
