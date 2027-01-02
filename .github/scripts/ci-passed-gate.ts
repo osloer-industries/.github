@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Fail closed unless every entry in the GitHub Actions `needs` context is result success.
- * Selective `skipped` results are allowed for event-scoped jobs, workflow-only gates, fleet-adoption-doc path scope, docs-only CI, CodeQL off draft PRs, and sonar-analyze on merge_group only.
+ * Selective `skipped` results are allowed for event-scoped jobs, workflow-only gates, Markdown-only Sonar jobs, fleet-adoption-doc path scope, docs-only CI, CodeQL off draft PRs, and sonar-analyze on merge_group only.
  */
 
 import { fileURLToPath } from "node:url";
@@ -210,7 +210,12 @@ function skippedAllowedForFleetAdoptionDocJob(
   return false;
 }
 
-function skippedAllowedForWorkflowOnlySonarJobs(
+function isMarkdownOnlyCiScope(needs: NeedsMap, ciPathsScopeJobId: string): boolean {
+  const entry = needs[ciPathsScopeJobId];
+  return entry?.result === "success" && entry.outputs?.["markdown-only"] === "true";
+}
+
+function skippedAllowedForNoCodeSonarJobs(
   jobId: string,
   eventName: string | undefined,
   needs: NeedsMap,
@@ -220,7 +225,10 @@ function skippedAllowedForWorkflowOnlySonarJobs(
   if (eventName !== "pull_request") {
     return false;
   }
-  if (!isWorkflowOnlyCiScope(needs, ciPathsScopeJobId)) {
+  if (
+    !isWorkflowOnlyCiScope(needs, ciPathsScopeJobId) &&
+    !isMarkdownOnlyCiScope(needs, ciPathsScopeJobId)
+  ) {
     return false;
   }
   return jobId === sonarZeroIssuesJobId || jobId === DEFAULT_SONAR_ANALYZE_JOB_ID;
@@ -263,7 +271,7 @@ function skippedResultAllowed(context: SkippedResultContext): boolean {
       jobIds.ciPathsScopeJobId,
       jobIds.fleetAdoptionDocJobId,
     ) ||
-    skippedAllowedForWorkflowOnlySonarJobs(
+    skippedAllowedForNoCodeSonarJobs(
       jobId,
       eventName,
       needs,
