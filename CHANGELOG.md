@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.21](https://github.com/osloer-industries/.github/compare/v0.1.20...v0.1.21) (2027-01-02)
+
+
+### Features
+
+* **agents:** add an issue, label, assignment and status standard to the org block ([#102](https://github.com/osloer-industries/.github/issues/102)) ([17d133f](https://github.com/osloer-industries/.github/commit/17d133f1bb1b2ff63f9f58ed38bb2efb46c54163))
+
 ## [0.1.20](https://github.com/osloer-industries/.github/compare/v0.1.19...v0.1.20) (2026-12-28)
 
 
