@@ -2,11 +2,11 @@
 
 Shared reusable GitHub Actions workflows and TypeScript CI gates for the org.
 
-<!-- org-agent-workflow:start v0.1.6 -->
+<!-- org-agent-workflow:start v0.1.8 -->
 
 ## Agent workflow (org-wide, keep identical across osloer-industries repos)
 
-These rules apply to every agent (Cursor, Grok Bot, any other) working in this repo.
+These rules apply to every agent (Claude, Codex, Cursor, Grok, any other) working in this repo.
 
 ### Quality
 
@@ -40,16 +40,28 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Never poll CI from the shell. If your environment delivers CI notifications for the PR head, wait for them and fix
   failures; otherwise push and stop.
 
+### Issues, labels, assignment and status
+
+- Status is one label per open issue: `status:ready` (free), `status:blocked` (add a "blocked by" link) or
+  `status:needs-decision` (owner). On `owner-task` issues agents only draft and comment.
+- Claim only a ready issue with no assignee, open PR or `claim:` comment under 48 hours old: assign your account and
+  comment `claim: <agent and session>`, since agents share accounts. One claimant per issue.
+- A claim idle for 48 hours with no open PR has lapsed; say you are taking over, then claim.
+- In the PR, write `Closes #<issue>` and remove `status:ready`. If you stop early, comment what is left and unassign.
+- After closing an issue, mark those it unblocked `status:ready`. Epics may add rules, not replace these.
+- No issue: say so in the PR. No status labels: claim anyway and tell the owner; do not create labels without approval.
+
 ### Pull requests
 
 - Open every PR with a plain-language `## Why` at the top (original request, linked issue such as `Closes #…`,
   and the problem solved). Use the [org pull request template](https://github.com/osloer-industries/.github/blob/main/.github/pull_request_template.md);
   see the repository `AGENTS.md` for repo-specific verification steps.
 - Open pull requests as **drafts** by default. Mark them ready for review only when the PR is ready to merge: up to date
-  with `main` (0 commits behind), no merge conflicts, **`ci-passed`** green on the current head (pending is not ready),
-  and all review threads resolved (no open SonarCloud issues or outstanding requested changes). If the PR falls behind
-  `main` or receives new review comments after being marked ready, convert it back to draft until those conditions hold
-  again. CodeQL skips draft PRs; caller `pull_request` triggers need `ready_for_review` so undrafting re-runs CI.
+  with the default branch (0 commits behind), no merge conflicts, **`ci-passed`** green on the current head (pending is
+  not ready), and all review threads resolved (no open SonarCloud issues or outstanding requested changes). If the PR
+  falls behind the default branch or receives new review comments after being marked ready, convert it back to draft
+  until those conditions hold again. CodeQL skips draft PRs; caller `pull_request` triggers need
+  `ready_for_review` so undrafting re-runs CI.
 - Keep PRs focused and reviewable, link the issues they close, and prefer simplification (less code, fewer
   dependencies, removed duplication).
 - Resolve conflicts by merging the base branch in. Never rebase a pushed branch, never force-push, never bypass
@@ -59,14 +71,15 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ### Architecture Decision Records (ADRs)
 
-- Numbered ADRs live under `docs/adr/` (four-digit prefix filenames) and follow `docs/adr/TEMPLATE.md`.
+- Numbered ADRs live under docs/adr/ (four-digit prefix filenames) and follow the template at
+  docs/adr/TEMPLATE.md in osloer-industries/.github.
 - Every numbered ADR uses YAML frontmatter with: `adr` (4-digit quoted string matching the filename prefix),
   `title` (matching the H1 after the `ADR NNNN:` prefix), `status` (`proposed`, `accepted`, `deprecated`, or
   `superseded`, matching the first non-empty line under `## Status`), `created` and `updated` (`YYYY-MM-DD`,
   with `updated` on or after `created`), and a non-empty `changelog` list of `{ date: YYYY-MM-DD, summary }` entries
   with real calendar dates.
 - Whenever you edit an existing numbered ADR, bump `updated` and append a `changelog` entry.
-- Keep `docs/adr/.markdownlint.json` disabling `MD025` (YAML `title` plus H1 false positive) while respecting repo
+- Keep a docs/adr/.markdownlint.json that disables `MD025` (YAML `title` plus H1 false positive) while respecting repo
   `MD013` line-length limits elsewhere.
 
 <!-- org-agent-workflow:end -->
@@ -103,7 +116,6 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Canonical script: `.github/scripts/sonarcloud-zero-issues.ts`.
 - Stable job check name: **`SonarCloud zero open issues`**. Callers must list this job in **`ci-passed` `needs:`**; org
   rulesets require only **`ci-passed`**, not this job separately.
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`SonarCloud zero issues unit tests`).
 
 ## ci-passed aggregate gate
 
@@ -131,7 +143,6 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Workflow: `.github/workflows/auto-merge.yml` (`workflow_call`).
 - Canonical script: `.github/scripts/auto-merge.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`Auto-merge`**.
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Auto-merge unit tests`).
 - Uses `gh pr merge --auto` only (never direct merge). Trusted triggers are `schedule` / `workflow_dispatch` / `workflow_call`
   on refs allowed into `osloer-reviewer` — never `pull_request`, `pull_request_review`, `repository_dispatch`,
   `pull_request_target`, or `workflow_run`.
@@ -145,15 +156,9 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 
 ## Dependency review (GHAS-free OSV on private)
 
-- Workflow: `.github/workflows/dependency-review.yml` (`workflow_call`).
-- Private / `mode: osv` delegates to Google **osv-scanner-reusable-pr** (pin + `# v2.x.y` in
-  `.github/workflows/dependency-review.yml`; nested `upload-sarif: false`, `fail-on-vuln: false`; gate job enforces
-  with **osv-reporter-action** and uploads **`osv-sarif-${{ github.run_id }}`**).
-- Required check name: **`Review dependency changes`** only. Nested job display name **`OSV PR scan (private repos only)`**
-  (skipped on public repos). Nested job also uploads **`OSV Scanner SARIF file`** (5-day retention).
-- Caller job must grant **`contents: read`**, **`actions: read`**, **`pull-requests: read`**, and **`security-events: write`**
-  (nested OSV `osv-scan` requires `security-events: write`; GitHub validates that at workflow startup even when `mode: auto`
-  skips OSV on a public repo). See the reusable workflow header comment and `docs/consuming-workflows.md`.
+- Workflow: `.github/workflows/dependency-review.yml` (`workflow_call`). Required check name:
+  **`Review dependency changes`** only.
+- Read the workflow header comment and `docs/consuming-workflows.md` before changing modes, pins or caller permissions.
 
 ## CodeQL (JavaScript and TypeScript)
 
@@ -161,15 +166,12 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Canonical script: `.github/scripts/codeql-sarif-security-gate.ts` (sparse checkout at `job.workflow_sha` when
   `code-scanning-upload` is false).
 - Stable default check name: job **`Analyze JavaScript and TypeScript`**.
-- After editing the script, unit tests run in `.github/workflows/codeql-gate-ci.yml` (fixture unit tests and live
-  vulnerable-fixture gate).
 
 ## Mutation (changed src)
 
 - Workflow: `.github/workflows/mutation-changed.yml` (`workflow_call`).
 - Canonical script: `.github/scripts/run-mutation-changed.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`Mutation`** (override with `job-name`).
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Mutation changed unit tests`).
 
 ## PR Why section gate
 
@@ -181,7 +183,6 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Stable job check name: **`PR Why section`** (override with `job-name`).
 - This repository enforces the gate from `.github/workflows/ci.yml` job **`pr-why-section`** on `pull_request` events
   (listed in **`ci-passed`** `needs:`). Dependabot and Release Please PRs are exempt.
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`PR Why section unit tests`).
 
 ## Agent file guard (ADR 0010)
 
@@ -191,7 +192,6 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   `.github/agent-files.allow` opt-in contract aligned with the template).
 - Stable job check name: **`agent-files` / `Agent file guard`** (job id `agent-files`; override display name only via
   caller workflow job `name:` if needed).
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`Agent file guard unit tests`).
 
 ## ADR lint (fleet standard)
 
@@ -199,7 +199,6 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
   repository).
 - Canonical script: `.github/scripts/check-adrs.ts` (sparse checkout at `job.workflow_sha`).
 - Stable default check name: job **`ADR lint`** (override with `job-name`).
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`ADR lint unit tests`).
 - Exits successfully with a notice when `docs/adr/` has no numbered `NNNN-*.md` files (safe for pre-ADR repos).
 
 ## AGENTS.md lint (fleet desloppify)
@@ -209,7 +208,6 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 - Canonical script: `.github/scripts/agents-md-lint.ts`; shared markdownlint config `.github/.markdownlint-cli2.jsonc` +
   `.github/.markdownlint.json` (lockfile under `.github/package-lock.json`).
 - Stable default check name: job **`AGENTS.md lint`** (override with `job-name`).
-- After editing the script, unit tests run in `.github/workflows/ci.yml` (`AGENTS.md lint unit tests`).
 - Checks: markdownlint (no inline config bypass), size budget, filler warnings and emoji errors, package script
   citations, backtick repo paths, versioned org Agent workflow block, tracked forbidden instruction files (`git ls-files`
   denylist aligned with template `check:no-claude-md` scope).
@@ -217,3 +215,5 @@ These rules apply to every agent (Cursor, Grok Bot, any other) working in this r
 ## Docs
 
 - README: workflow index; `docs/consuming-workflows.md`: caller YAML and adoption steps for consumer repositories.
+- After editing a gate script, its unit tests run in `.github/workflows/ci.yml` (CodeQL: `codeql-gate-ci.yml` under
+  `.github/workflows/`).
